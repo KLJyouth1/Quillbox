@@ -294,6 +294,15 @@ enum Cmd {
 }
 
 fn main() -> ExitCode {
+    // 资源管理器双击 qb.exe 时不会带任何子命令：clap 原本会向 stderr 打印用法并以 2
+    // 立即退出，系统为其新建的控制台窗口随之关闭（表现为“双击没反应 / 黑窗一闪而过”）。
+    // 仅在「无参数 + 交互式控制台（双击或在终端手敲 qb）」时显示中文引导并等待回车；
+    // 带参数路径（宿主后端 / MCP / Agent / 脚本）与管道、重定向、CI 等非交互场景
+    // 完全保持原有 clap 解析与退出码语义。
+    if std::env::args().len() <= 1 && std::io::IsTerminal::is_terminal(&std::io::stdin()) {
+        print_double_click_guide();
+        return ExitCode::SUCCESS;
+    }
     let cli = Cli::parse();
     match run(&cli) {
         Ok(()) => ExitCode::SUCCESS,
@@ -303,6 +312,51 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// 双击 qb.exe（无参数）时的驻留引导页：说明它是命令行引擎、给出常用命令，并暂停让窗口停留。
+fn print_double_click_guide() {
+    #[cfg(windows)]
+    {
+        // 让中文引导在传统 GBK(936) 控制台上也按 UTF-8 正确渲染；失败可忽略（现代终端默认正常）。
+        let _ = std::process::Command::new("chcp.com")
+            .arg("65001")
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+    }
+    // 全部使用短行（中文按双宽计），避免在默认 80 列控制台里折行错位。
+    println!("============================================================");
+    println!("  Quillbox (qb) 知识检索引擎");
+    println!("  Agent 文档收容箱 · 项目知识库命令行工具");
+    println!("============================================================");
+    println!();
+    println!("qb.exe 是命令行程序，不是双击使用的图形界面软件。");
+    println!("宿主应用或网页中的检索助手会在后台自动调用它，");
+    println!("日常使用通常无需手动双击运行本程序。");
+    println!();
+    println!("如需在命令行使用，可在本窗口输入，例如：");
+    println!();
+    println!("  qb --help");
+    println!("      查看全部命令与参数");
+    println!();
+    println!("  qb status");
+    println!("      查看当前知识库状态");
+    println!();
+    println!("  qb recall \"排课\" --json");
+    println!("      检索本地知识库（--json 输出结构化结果）");
+    println!();
+    println!("  qb ls");
+    println!("      列出受管文档");
+    println!();
+    println!("  qb audit");
+    println!("      生成审计 / 交接报告");
+    println!();
+    println!("同目录 quillbox-mcp.exe 供 MCP 客户端调用，也不需要双击。");
+    println!();
+    println!("按 Enter 键关闭本窗口…");
+    let mut input = String::new();
+    let _ = std::io::stdin().read_line(&mut input);
 }
 
 fn run(cli: &Cli) -> quillbox_core::Result<()> {

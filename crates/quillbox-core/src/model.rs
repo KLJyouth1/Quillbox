@@ -189,4 +189,8 @@ pub struct Proposal {
     pub decided_by: String,
     /// 批准执行后的结果摘要（或被拒理由）
     pub result: String,
+    /// 创建时规范化 args 的 SHA-256；批准时复核，防止提案落盘后参数被篡改/“批准 A 执行 B”。
+    /// 旧记录缺省为空字符串（跳过复核，向后兼容）。
+    #[serde(default)]
+    pub args_sha256: String,
 }

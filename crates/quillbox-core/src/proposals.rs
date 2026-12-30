@@ -80,6 +80,7 @@ pub fn create(
 ) -> Result<(Proposal, String)> {
     validate_kind(kind)?;
     let args_json = serde_json::to_string(&parse_args(args))?;
+    let args_sha256 = crate::meta_io::content_hash(&args_json);
     let prev = preview(p, idx, kind, &args_json)?;
     let pr = Proposal {
         id: format!("pr-{}", &uuid::Uuid::new_v4().simple().to_string()[..8]),
@@ -91,6 +92,7 @@ pub fn create(
         decided_at: String::new(),
         decided_by: String::new(),
         result: String::new(),
+        args_sha256,
     };
     idx.save_proposal(&pr)?;
     idx.log("*", "proposed", &format!("{} {}（{}）", pr.kind, pr.reason, pr.id))?;
@@ -107,6 +109,16 @@ pub fn approve(p: &Project, idx: &Index, id: &str, by: &str) -> Result<Proposal>
             "提案 {id} 状态为 {}，不可重复裁决",
             pr.status
         )));
+    }
+    // 批准前复核创建时绑定的参数哈希：落盘后 args 被改动（错批/篡改）则拒绝执行。
+    // args_sha256 为空的旧版提案跳过本检查（向后兼容）。
+    if !pr.args_sha256.is_empty() {
+        let current = crate::meta_io::content_hash(&pr.args);
+        if current != pr.args_sha256 {
+            return Err(Error::Invalid(format!(
+                "提案 {id} 的参数哈希与创建时不一致：提案内容可能在批准前被改动，已拒绝执行；请核对后重新发起提案"
+            )));
+        }
     }
     let result = execute(p, idx, &pr.kind, &pr.args)?;
     pr.status = "approved".into();
@@ -216,6 +228,28 @@ mod tests {
         // 不可重复裁决
         assert!(approve(&p, &idx, &pr.id, "human").is_err());
         assert_eq!(idx.count_pending_proposals().unwrap(), 0);
+    }
+
+    #[test]
+    fn approve_rejects_tampered_args_after_creation() {
+        let (root, p) = temp_project("tamper-args");
+        let idx = p.index().unwrap();
+        let (pr, _) = create(&p, &idx, "cache_clean", r#"{"force":true}"#, "清理缓存").unwrap();
+        assert!(!pr.args_sha256.is_empty(), "创建提案时应绑定 args 哈希");
+
+        // 模拟提案落盘后 args 被改动（批准 A 单、执行 B 单）
+        let mut tampered = idx.proposal(&pr.id).unwrap().unwrap();
+        tampered.args = r#"{"force":false,"evil":true}"#.to_string();
+        idx.save_proposal(&tampered).unwrap();
+
+        let err = approve(&p, &idx, &pr.id, "human").unwrap_err();
+        assert!(format!("{err}").contains("哈希"), "错误应说明哈希不一致：{err}");
+
+        // 拒绝执行后提案仍为 pending，且未写入 approved 结果
+        let again = idx.proposal(&pr.id).unwrap().unwrap();
+        assert_eq!(again.status, "pending");
+        assert!(again.result.is_empty());
+        let _ = root;
     }
 
     #[test]

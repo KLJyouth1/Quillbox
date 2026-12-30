@@ -76,11 +76,11 @@ bash scripts/test-all.sh
 
 依次执行：核心单测 + 集成测试 → CLI 构建与冒烟 → 前端类型检查与构建。任一步失败即非零退出。
 
-> Windows 说明：脚本通过 `scripts/cargo-msvc.bat` 包装调用 cargo，绕开本机 VS BuildTools 未注册导致的 `link.exe` 找不到问题；`CARGO_TARGET_DIR` 可用 `E:/cargo-target` 复用其它项目的编译缓存。
+> Windows 说明：脚本通过 `scripts/cargo-msvc.bat` 包装调用 cargo，绕开本机 VS BuildTools 未注册导致的 `link.exe` 找不到问题；`CARGO_TARGET_DIR` 可用 `<cargo-target>` 复用其它项目的编译缓存。
 
 ## 4. GUI 验证清单（v0.1 已执行，2026-12-29）
 
-自动化辅助脚本在 `D:\temp\quillbox-verify\`（窗口激活 + 截图 + 模拟点击，不属于仓库）：
+自动化辅助脚本在 `<local-temp>/quillbox-verify\`（窗口激活 + 截图 + 模拟点击，不属于仓库）：
 
 | 步骤 | 预期 | 结果 |
 | --- | --- | --- |

@@ -6,7 +6,7 @@
 
 | 来源 | 方式 | 说明 |
 | --- | --- | --- |
-| `D:\Downloads\Marguerite`（本地主项目） | **只读**调研（两个 Explore 代理逐文件提炼，未修改任何文件、未执行代码） | `core/src/memory/*`（~40 文件）、`core/src/kb/*`（24 文件）、`core/src/context/*`（22 文件） |
+| `<local-workspace>/Marguerite`（本地主项目） | **只读**调研（两个 Explore 代理逐文件提炼，未修改任何文件、未执行代码） | `core/src/memory/*`（~40 文件）、`core/src/kb/*`（24 文件）、`core/src/context/*`（22 文件） |
 | `rohitg00/agentmemory` v0.9.41（Apache-2.0，TypeScript） | gh-proxy 镜像下载 tarball → 解压只读提炼 → **已删除** | 持久记忆守护进程：BM25+向量+图谱、衰减遗忘、supersede、token 预算 |
 | `xerj-org/xerj` v1.0.0-rc.107（Apache-2.0，Rust） | 同上 → **已删除** | 单二进制本地搜索引擎 + MCP：混合检索、token 预算、双时态记忆 |
 | `MiaoJieF/Flowmd`、`anthropics/rattle` | 更早轮次克隆提炼 → 已删除 | 编码无损往返 / `.qbpkg`（见 ARCHITECTURE §8）；SKILL 格式 / 契约不变量 |
@@ -56,13 +56,13 @@
 
 按「克隆 → 提炼 → 删除」原则，以下目录已删除（结论均在本文与 docs/ 内）：
 
-- `D:\temp\refs\gh\agentmemory\`、`D:\temp\refs\gh\xerj\`
-- `D:\temp\refs\dl\agentmemory.tar.gz`、`D:\temp\refs\dl\xerj.tar.gz`
-- 更早轮次的 `D:\temp\refs\flowmd\`、`D:\temp\refs\rattle-dl\`、`D:\temp\refs\rattle-skills\`
+- `<local-temp>/refs\gh\agentmemory\`、`<local-temp>/refs\gh\xerj\`
+- `<local-temp>/refs\dl\agentmemory.tar.gz`、`<local-temp>/refs\dl\xerj.tar.gz`
+- 更早轮次的 `<local-temp>/refs\flowmd\`、`<local-temp>/refs\rattle-dl\`、`<local-temp>/refs\rattle-skills\`
 
 ## 7. 第二轮：神经元 / 记忆图谱 / 守卫（A-mem · Hopfield-layers · HippoRAG 2 · Guardrails，2026-12-29）
 
-> 来源：`D:\temp\refs\gh2\{amem,hopfield,hipporag,guardrails}`（只读调研，未执行其中任何代码；调研后已删除，见 §8）。
+> 来源：`<local-temp>/refs\gh2\{amem,hopfield,hipporag,guardrails}`（只读调研，未执行其中任何代码；调研后已删除，见 §8）。
 
 ### 7.1 A-mem（Zettelkasten 风格 agent 记忆，MIT）
 
@@ -119,7 +119,7 @@
 
 ## 8. 删除记录（第二轮，2026-12-29）
 
-- `D:\temp\refs\gh2\{amem,hopfield,hipporag,guardrails,letta}\`、`D:\temp\refs\dl\{amem,guardrails,hipporag,hopfield,letta}.tar.gz`（letta tar 仅 20KB 为失败下载，已跳过）——提炼结论均在本文 §7 与 `docs/HUMAN_AGENT_COLLAB.md`，按「克隆 → 提炼 → 删除」原则已删除。
+- `<local-temp>/refs\gh2\{amem,hopfield,hipporag,guardrails,letta}\`、`<local-temp>/refs\dl\{amem,guardrails,hipporag,hopfield,letta}.tar.gz`（letta tar 仅 20KB 为失败下载，已跳过）——提炼结论均在本文 §7 与 `docs/HUMAN_AGENT_COLLAB.md`，按「克隆 → 提炼 → 删除」原则已删除。
 
 ## 8.5 第四轮落地（RESEARCH §7.5 最后一项，2026-12-29）
 

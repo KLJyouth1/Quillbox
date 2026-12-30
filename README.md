@@ -69,6 +69,23 @@ flowchart LR
     I --> V[recall / context / explain / as-of]
 ```
 
+
+## 预编译产物下载（Windows x64）
+
+不想本地编译可直接下载预编译包（官网下载页与 GitHub Releases 同步发布）：
+
+- **官网下载专区**：<https://marguerite.gxggm.com/download.html#dl-quillbox>
+- **GitHub Releases**：见本仓库右侧 **Releases** 页面（标签 `v0.1.0` 起），附 `SHA256SUMS.txt`
+
+| 产物 | 形态 | 说明 |
+| --- | --- | --- |
+| `Quillbox_0.1.0_x64-setup.exe` | 桌面安装包（NSIS） | 按当前用户安装（无需管理员），内嵌界面，支持 `.qbpkg` 双击导入、托盘常驻与全局快捷键 |
+| `Quillbox-0.1.0-portable.exe` | 桌面便携单文件 | 免安装，内嵌界面，可直接双击或传 `<项目目录>` / `<.qbpkg 路径>` 打开 |
+| `quillbox-0.1.0-windows-x64.zip` | CLI + MCP 工具包 | 含 `qb.exe`、`quillbox-mcp.exe`（独立 stdio MCP，18 个工具）、MIT `LICENSE` 与中文说明 |
+
+> 预编译包未做 Windows Authenticode 商业代码签名，SmartScreen 提示时请核对 `SHA256SUMS.txt` 中的 SHA-256。
+> Marguerite 桌面/网页控制台的「MCP 插件」页已内置 **铅笔盒 Quillbox 官方预置卡**（默认停用，确认路径后再启用）。
+
 ## 快速开始
 
 ```bash
@@ -100,7 +117,7 @@ qb gc --path <项目目录>
 qb gc --yes --path <项目目录>
 ```
 
-> 发布版二进制（`qb.exe` / `quillbox-mcp.exe`）默认构建在 `E:\cargo-target\release\`（由 `CARGO_TARGET_DIR` 指定）；桌面端 `cargo run -p quillbox --features tauri/custom-protocol -- <项目目录>`。
+> 发布版二进制（`qb.exe` / `quillbox-mcp.exe`）默认构建在 `<cargo-target>\release\`（由 `CARGO_TARGET_DIR` 指定）；桌面端 `cargo run -p quillbox --features tauri/custom-protocol -- <项目目录>`。
 
 ## 给智能体接入（MCP / Skill）
 
@@ -143,7 +160,7 @@ qb gc --yes --path <项目目录>
 | 阶段 | 做了什么 | 产出/结论 |
 | --- | --- | --- |
 | ① 问题提出 | 与指导老师及协作同事的开题沟通记录，明确「收容 Agent 产物 + 知识库 + 评测视频」主题 | 确定三个真实场景与基础流/备用流验收口径 |
-| ② 经验复盘 | 复盘 Marguerite 长线研发中的上下文/记忆/知识库/产物管理经验 | 提炼「三约束」：只动受管目录、纯文本身份、删除可恢复；只读调研 `D:\Downloads\Marguerite*` |
+| ② 经验复盘 | 复盘 Marguerite 长线研发中的上下文/记忆/知识库/产物管理经验 | 提炼「三约束」：只动受管目录、纯文本身份、删除可恢复；只读调研 `<local-workspace>/Marguerite*` |
 | ③ 论文与开源调研 | 调研 RRF、BM25、GraphRAG、HippoRAG、MemGPT、Hopfield、FSRS 等方法；评估 `agentmemory`、`xerj`、`Flowmd`、`rattle` 等开源项目并提炼后删除 | 形成 `docs/RESEARCH.md`；可解释召回、多路 RRF、PPR 多跳、Hebbian 突触、置信度校准落地为自研 Rust 实现 |
 | ④ 三场景实测 | ① 长线 PM 文档 288 篇；② 1,402 份材料 → 8000 字商业报告与 16 页路演 PPT；③ 青岚教务 1620 学生规模 + 并发压测 | 暴露并修复长中文查询误召回/0 命中、polarity 误报、大语料 lint 超时、HTTP backlog 丢连接等问题（见 [docs/CASES.md](docs/CASES.md)） |
 | ⑤ 模型对比观察 | 内部对比不同模型（含轻量推理模型与通用对话模型）在文档摘要、跨文档综合、代码/脚本生成任务上的表现 | 记录：结构化任务用规则+确定性检索兜底，生成式模型只做可选润色/改写 sidecar；不把模型强耦合进核心检索与索引 |
@@ -195,5 +212,5 @@ cd ui && npm install && npm run build
 
 ## 声明与许可
 
-- 所有教务/学生/收费/成绩数据均为**虚构演示数据**；`D:\Downloads\Marguerite*` 全程只读；参考文献与开源项目仅作调研借鉴，代码均为自研实现。
+- 所有教务/学生/收费/成绩数据均为**虚构演示数据**；`<local-workspace>/Marguerite*` 全程只读；参考文献与开源项目仅作调研借鉴，代码均为自研实现。
 - 许可：[MIT](LICENSE)。

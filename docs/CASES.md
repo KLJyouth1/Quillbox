@@ -1,7 +1,7 @@
 # Quillbox 真实场景验证总评（3 个场景 + 残留建议落地）
 
-> 时间：2026-12-29 · 工程目录：`E:\Quillbox\showcase\`（实际数据落在 `C:\qb-showcase\`，通过目录联接映射，原因是实测 E 盘小文件 I/O 极慢：0.34 s/文件 vs C 盘 0.005 s/文件）
-> 原则声明：`D:\Downloads\Marguerite`、`D:\Downloads\Marguerite_RAG` 全程**只读**；全部人员/成绩/收费数据均为**虚构演示数据**；未提交/推送 git。
+> 时间：2026-12-29 · 工程目录：`<local-quillbox>\showcase\`（实际数据落在 `<local-showcase>\`，通过目录联接映射，原因是实测 E 盘小文件 I/O 极慢：0.34 s/文件 vs C 盘 0.005 s/文件）
+> 原则声明：`<local-workspace>/Marguerite`、`<local-workspace>/Marguerite_RAG` 全程**只读**；全部人员/成绩/收费数据均为**虚构演示数据**；未提交/推送 git。
 
 ## 0. 先做的“之前提过的建议”：内容寻址块 ID + 索引清单（RESEARCH §7.5 最后一项）
 - `chunks.content_hash = chk-<sha256 前 16 位>`（标题路径+正文）→ recall 命中返回 `chunk_hash`；同内容跨重建/跨库稳定、改字即变。
@@ -78,7 +78,7 @@
 
 ## 7. 目录导航
 ```
-E:\Quillbox\showcase\            （目录联接 → C:\qb-showcase\）
+<local-quillbox>\showcase\            （目录联接 → <local-showcase>\）
 ├── EVALUATION.md                （本文件）
 ├── 01-marguerite-pm\           场景1：qb 工程、PM 文档(.quillbox/docs/pm)、cards、evidence、SCENARIO_REPORT.md、scripts
 ├── 02-marguerite-rag-biz\      场景2：语料(.quillbox/docs/corpus 1402 篇)、deliverables(商业报告 md/docx、路演PPT.pptx、降本提效分析)、evidence、SCENARIO_REPORT.md

@@ -12,7 +12,7 @@
 | cargo 镜像 | 仓库自带 `.cargo/config.toml`（sprintf sparse 镜像 rsproxy），国内网络直接可用 |
 | tauri-cli（仅安装包需要） | `npm i -D @tauri-apps/cli` 或 `cargo install tauri-cli`；首次打包会下载 NSIS 工具链 |
 
-> 磁盘提示：`CARGO_TARGET_DIR` 可指向已有缓存目录（如 `E:/cargo-target`）复用编译产物；release 构建会新增约 1–2 GB。
+> 磁盘提示：`CARGO_TARGET_DIR` 可指向已有缓存目录（如 `<cargo-target>`）复用编译产物；release 构建会新增约 1–2 GB。
 
 ## 2. 构建步骤
 
@@ -63,11 +63,11 @@ npx @tauri-apps/cli build
 | --- | --- | --- | --- |
 | 桌面端 | `target/release/quillbox.exe` | 9.5 MB（debug 19.6 MB） | 查看器 / 编辑器 / 总览 / 托盘常驻；内嵌前端 |
 | CLI | `target/release/qb.exe` | 2.9 MB（debug 6.5 MB） | Agent 与脚本（`--json`） |
-| MCP 服务器 | `target/release/quillbox-mcp.exe` | 2.4 MB | stdio JSON-RPC，供智能体接入（13 个工具） |
+| MCP 服务器 | `target/release/quillbox-mcp.exe` | 2.4 MB | stdio JSON-RPC，供智能体接入（18 个工具） |
 | 安装包 | `target/release/bundle/nsis/Quillbox_*_x64-setup.exe` | 可选分发形态 |
 | 知识包 | 任意 `.qbpkg`（`qb export` 产出） | 跨项目 / 交接分享 |
 
-实测构建耗时（本机、含 LTO）：CLI + MCP release ≈ 33 s；桌面端 release ≈ 2 min 07 s。release 冒烟：`qb status`、MCP `tools/list`（13 个）、`quillbox.exe <演示项目>` 启动渲染均通过。
+实测构建耗时（本机、含 LTO）：CLI + MCP release ≈ 33 s；桌面端 release ≈ 2 min 07 s。release 冒烟：`qb status`、MCP `tools/list`（18 个）、`quillbox.exe <演示项目>` 启动渲染均通过。
 
 ## 4. 文件关联与命令行行为（桌面端）
 
