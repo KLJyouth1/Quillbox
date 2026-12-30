@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Quillbox 主窗口权限",
+  "windows": ["main"],
+  "permissions": ["core:default", "dialog:default", "global-shortcut:default"]
+}

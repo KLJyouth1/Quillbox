@@ -1,0 +1,65 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Quillbox",
+  "version": "0.1.0",
+  "identifier": "dev.quillbox.app",
+  "build": {
+    "frontendDist": "../ui/dist",
+    "devUrl": "http://localhost:1420"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "Quillbox",
+        "width": 1240,
+        "height": 820,
+        "minWidth": 900,
+        "minHeight": 560,
+        "center": true,
+        "decorations": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "icons/icon.ico",
+      "icons/icon.png"
+    ],
+    "category": "Productivity",
+    "shortDescription": "给 Agent 时代的文档收容箱与项目知识库",
+    "longDescription": "Quillbox 收容 Agent 产出的文档与脚本，为文件写入身份与生命周期，提供秒开查看器、知识检索、知识卡、知识包与磁盘守卫。",
+    "fileAssociations": [
+      {
+        "ext": [
+          "qbpkg"
+        ],
+        "name": "Quillbox Knowledge Bundle",
+        "description": "Quillbox 知识包",
+        "role": "Viewer"
+      },
+      {
+        "ext": [
+          "md",
+          "markdown"
+        ],
+        "name": "Markdown Document",
+        "description": "Markdown 文档",
+        "role": "Editor"
+      }
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    }
+  }
+}

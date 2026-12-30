@@ -1,0 +1,18 @@
+[package]
+name = "quillbox"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Quillbox 桌面端：Agent 文档收容箱与项目知识库"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+quillbox-core = { path = "../crates/quillbox-core" }
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

@@ -1,0 +1,19 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/quillbox-core",
+    "crates/quillbox-cli",
+    "crates/quillbox-mcp",
+    "src-tauri",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+authors = ["Quillbox"]
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true

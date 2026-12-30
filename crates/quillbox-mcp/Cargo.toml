@@ -1,0 +1,22 @@
+[package]
+name = "quillbox-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Quillbox MCP server：把知识检索、收编、守卫暴露给智能体（stdio JSON-RPC）"
+
+[lib]
+name = "quillbox_mcp"
+path = "src/lib.rs"
+
+[[bin]]
+name = "quillbox-mcp"
+path = "src/main.rs"
+
+[dependencies]
+quillbox-core = { path = "../quillbox-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+uuid = { version = "1", features = ["v4"] }

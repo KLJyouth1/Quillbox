@@ -1,0 +1,38 @@
+# Rust
+/target
+**/target
+
+# Node
+node_modules
+ui/dist
+ui/.vite
+
+# Tauri
+src-tauri/gen
+
+# Quillbox 自身产物（不应提交到业务仓库）
+.quillbox/cache/
+.quillbox/trash/
+.quillbox/quillbox.db
+
+# 系统
+.DS_Store
+Thumbs.db
+*.log
+
+# 本地演示/验证项目
+/.demo/
+
+# 外部验证工程联接与实验产物（证据归档在 docs/CASES.md，不随仓库上传）
+/showcase/
+.qoder-credits/
+artifacts/
+dist/
+*.zip
+
+# 可重建索引/缓存
+.quillbox/index/
+.quillbox/trash/
+.quillbox/cache/
+.quillbox/*.db-wal
+.quillbox/*.db-shm
