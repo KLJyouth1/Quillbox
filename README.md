@@ -1,4 +1,5 @@
 # Quillbox
+<p align="center"><img src="docs/assets/quillbox-promo-cover.jpg" alt="Quillbox 宣传片封面" width="360"></p>
 
 [![Rust](https://img.shields.io/badge/Rust-2021-orange?logo=rust)](https://www.rust-lang.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
