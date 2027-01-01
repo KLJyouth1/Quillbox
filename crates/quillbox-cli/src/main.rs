@@ -20,6 +20,8 @@ use quillbox_core::scan;
 use quillbox_core::trash;
 use quillbox_core::{meta_io, Project};
 
+mod cmds_ext;
+
 #[derive(Parser)]
 #[command(name = "qb", version, about = "Quillbox：收容 Agent 产出的文档与脚本")]
 struct Cli {
@@ -51,6 +53,9 @@ enum Cmd {
         /// 收编全部扫描结果
         #[arg(long)]
         all: bool,
+        /// 人类显式放行含疑似凭据的游离文件（默认拦截留在原位）
+        #[arg(long)]
+        allow_secret: bool,
     },
     /// 列出受管文件
     Ls {
@@ -193,7 +198,7 @@ enum Cmd {
     },
     /// 提议一个破坏性动作（agent 用；只登记 + 预演，不执行——等人 qb approve）
     Propose {
-        /// gc | trash_purge | adopt_all | cache_clean
+        /// gc | trash_purge | adopt_all | cache_clean | clean_dirs
         kind: String,
         /// 提议理由（写入台账与审计）
         #[arg(long, default_value = "")]
@@ -222,6 +227,27 @@ enum Cmd {
         /// 写到文件（不传直接打印）
         #[arg(long)]
         out: Option<PathBuf>,
+        /// 任务目标（传入后使用带负知识输入的交接构建器）
+        #[arg(long)]
+        goal: Option<String>,
+        /// 明确的下一步
+        #[arg(long)]
+        next_step: Option<String>,
+        /// 运行备注
+        #[arg(long)]
+        run_notes: Option<String>,
+        /// 已排除的假设（负知识，可重复）
+        #[arg(long)]
+        exclude: Vec<String>,
+        /// 失败尝试「尝试：原因」或「尝试|原因」（可重复）
+        #[arg(long)]
+        failed: Vec<String>,
+        /// 额外写入交接快照缓存（返回 latest.json 路径打印）
+        #[arg(long)]
+        save: bool,
+        /// 顺带清理超过 7 天的历史交接快照并打印清理数量
+        #[arg(long)]
+        sweep: bool,
     },
     /// （Windows）把 Quillbox 注册为 .md / .markdown 的打开方式（当前用户 HKCU，无需管理员）
     ShellRegisterMd {
@@ -291,6 +317,45 @@ enum Cmd {
     },
     /// 查看审计事件
     Events { id: Option<String> },
+    /// Quillbox Doctor 全维体检（含 MCP schema token 账本与三段式建议）
+    Doctor {
+        /// 体检范围：all | index | rules | hooks | mcp | security | disk
+        #[arg(long, default_value = "all")]
+        scope: String,
+    },
+    /// Hook 配置审计与十坑测试（审计默认静态，test 默认沙箱实测）
+    Hook {
+        #[command(subcommand)]
+        cmd: cmds_ext::HookCmd,
+    },
+    /// 各编码工具规则文件（AGENTS.md / CLAUDE.md / cursor 规则等）预算、矩阵与冲突审计
+    Rules {
+        /// 发现规则问题（ok=false）时以非零退出码退出
+        #[arg(long)]
+        strict: bool,
+    },
+    /// 生态磁盘账本；子命令 propose（clean_dirs 提案）/ restore（恢复隔离批次）
+    Disk {
+        #[command(subcommand)]
+        cmd: Option<cmds_ext::DiskCmd>,
+    },
+    /// 待人工复核队列（过期/源变更/外部隔离/长期草稿/永不注入）
+    ReviewQueue {
+        /// 只显示指定标记：stale_source | quarantine | expired | long_draft | never_inject | all
+        #[arg(long)]
+        filter: Option<String>,
+    },
+    /// 人工核对并刷新源哈希基准/verified_at（仅限人类显式执行；可解除隔离、续期 TTL）
+    Verify(cmds_ext::VerifyArgs),
+    /// 金标评测：单跑指标或四路消融（支持隔离临时 vault，不污染语料目录）
+    Eval(cmds_ext::EvalArgs),
+    /// Quillbox context vs grep 行窗口 vs grep 读全文 三方对照基准
+    Bench(cmds_ext::BenchArgs),
+    /// 打印 MCP 工具 schema token 账本（core / readonly / full / all）
+    McpSchema {
+        #[arg(long, default_value = "all")]
+        profile: String,
+    },
 }
 
 fn main() -> ExitCode {
@@ -303,6 +368,23 @@ fn main() -> ExitCode {
         print_double_click_guide();
         return ExitCode::SUCCESS;
     }
+    // Windows 主线程默认栈仅 1 MiB：全量子命令树（clap debug 构建）与 Tantivy/规则递归分析
+    // 的未优化栈帧叠加会溢出 1 MiB（测试线程默认 8 MiB 所以单测不暴露）。放到 16 MiB 栈
+    // 工作线程执行；退出码、Gate 退出语义与 panic 行为与原 main 完全一致。
+    match std::thread::Builder::new()
+        .name("qb-cli".to_string())
+        .stack_size(16 * 1024 * 1024)
+        .spawn(cli_entry)
+    {
+        Ok(handle) => match handle.join() {
+            Ok(code) => code,
+            Err(payload) => std::panic::resume_unwind(payload),
+        },
+        Err(_) => cli_entry(),
+    }
+}
+
+fn cli_entry() -> ExitCode {
     let cli = Cli::parse();
     match run(&cli) {
         Ok(()) => ExitCode::SUCCESS,
@@ -423,6 +505,20 @@ fn run(cli: &Cli) -> quillbox_core::Result<()> {
                 println!("\n下一步：qb scan 看看根目录有哪些游离产物");
             }
         }
+        Cmd::Eval(args) => {
+            cmds_ext::run_eval(cli.path.as_deref(), cli.global, args, cli.json)?;
+        }
+        Cmd::Bench(args) => {
+            cmds_ext::run_bench(cli.path.as_deref(), cli.global, args, cli.json)?;
+        }
+        Cmd::McpSchema { profile } => {
+            cmds_ext::run_mcp_schema(profile, cli.json)?;
+        }
+        Cmd::Hook {
+            cmd: cmds_ext::HookCmd::Test(args),
+        } => {
+            cmds_ext::run_hook_test(args, cli.json)?;
+        }
         _ => {
             let p = open_project(cli)?;
             dispatch(cli, &p)?;
@@ -435,6 +531,10 @@ fn dispatch(cli: &Cli, p: &Project) -> quillbox_core::Result<()> {
     match &cli.cmd {
         Cmd::Init => unreachable!(),
         Cmd::ShellRegisterMd { .. } => unreachable!(),
+        Cmd::Eval(_) | Cmd::Bench(_) | Cmd::McpSchema { .. } => unreachable!(),
+        Cmd::Hook {
+            cmd: cmds_ext::HookCmd::Test(_),
+        } => unreachable!(),
         Cmd::Status => {
             let idx = p.index()?;
             let counts = idx.count_by_status()?;
@@ -505,7 +605,11 @@ fn dispatch(cli: &Cli, p: &Project) -> quillbox_core::Result<()> {
                 println!("\n收编：qb adopt --all");
             }
         }
-        Cmd::Adopt { files, all } => {
+        Cmd::Adopt {
+            files,
+            all,
+            allow_secret,
+        } => {
             let targets: Vec<String> = if !files.is_empty() {
                 files.clone()
             } else if *all {
@@ -518,7 +622,7 @@ fn dispatch(cli: &Cli, p: &Project) -> quillbox_core::Result<()> {
                     "请指定要收编的文件，或使用 --all 收编全部扫描结果".into(),
                 ));
             };
-            let report = adopt::adopt(p, &targets, false)?;
+            let report = adopt::adopt_with_options(p, &targets, false, *allow_secret)?;
             if cli.json {
                 print_json(&report)?;
             } else {
@@ -859,7 +963,7 @@ fn dispatch(cli: &Cli, p: &Project) -> quillbox_core::Result<()> {
                 tag: tag.clone(),
                 all: *all,
             };
-            let report = bundle::export(&p, &idx, &opts, out)?;
+            let report = bundle::export(p, &idx, &opts, out)?;
             let exported_out = match exporter {
                 Some(name) => Some(bundle::run_exporter(p, name, out)?),
                 None => None,
@@ -1035,21 +1139,46 @@ fn dispatch(cli: &Cli, p: &Project) -> quillbox_core::Result<()> {
                 );
             }
         }
-        Cmd::Handoff { days, out } => {
-            let idx = p.index()?;
-            let pack = quillbox_core::handoff::build(p, &idx, *days)?;
-            if cli.json {
-                print_json(&pack)?;
-            } else {
-                match out {
-                    Some(path) => {
-                        std::fs::write(path, &pack.text)?;
-                        println!("已写入 {}", path.display());
-                    }
-                    None => print!("{}", pack.text),
-                }
-            }
+        Cmd::Handoff {
+            days,
+            out,
+            goal,
+            next_step,
+            run_notes,
+            exclude,
+            failed,
+            save,
+            sweep,
+        } => {
+            cmds_ext::run_handoff(
+                p,
+                *days,
+                out.as_deref(),
+                &cmds_ext::HandoffExtra {
+                    goal: goal.as_deref(),
+                    next_step: next_step.as_deref(),
+                    run_notes: run_notes.as_deref(),
+                    exclude,
+                    failed,
+                    save: *save,
+                    sweep: *sweep,
+                },
+                cli.json,
+            )?;
         }
+        Cmd::Doctor { scope } => cmds_ext::run_doctor(p, scope, cli.json)?,
+        Cmd::Hook { cmd } => match cmd {
+            cmds_ext::HookCmd::Audit { execute, config } => {
+                cmds_ext::run_hook_audit(p, *execute, config, cli.json)?
+            }
+            cmds_ext::HookCmd::Test(args) => cmds_ext::run_hook_test(args, cli.json)?,
+        },
+        Cmd::Rules { strict } => cmds_ext::run_rules(p, *strict, cli.json)?,
+        Cmd::Disk { cmd } => cmds_ext::run_disk(p, cmd.as_ref(), cli.json)?,
+        Cmd::ReviewQueue { filter } => {
+            cmds_ext::run_review_queue(p, filter.as_deref(), cli.json)?
+        }
+        Cmd::Verify(args) => cmds_ext::run_verify(p, args, cli.json)?,
         Cmd::Approve { id, by } => {
             let idx = p.index()?;
             let pr = quillbox_core::proposals::approve(p, &idx, id, by)?;
@@ -1070,7 +1199,7 @@ fn dispatch(cli: &Cli, p: &Project) -> quillbox_core::Result<()> {
         }
         Cmd::Lint { plugins } => {
             let idx = p.index()?;
-            let mut report = lint::lint(&p, &idx)?;
+            let mut report = lint::lint(p, &idx)?;
             if *plugins {
                 report.issues.extend(lint::run_external_plugins(p));
                 lint::sort_issues(&mut report.issues);

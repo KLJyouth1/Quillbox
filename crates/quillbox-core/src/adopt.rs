@@ -27,6 +27,20 @@ pub struct AdoptReport {
 }
 
 pub fn adopt(p: &Project, rels: &[String], dry_run: bool) -> Result<AdoptReport> {
+    adopt_with_options(p, rels, dry_run, false)
+}
+
+/// 收编游离文件到受管目录。
+///
+/// 安全默认：入库前逐文件跑 `privacy::gate_secrets`（不脱敏）。命中疑似凭据的文件
+/// 不移动、不改写、不进 `moved`，而是连原因写入 `skipped`（`dry_run=true` 预演同样报告）；
+/// 只有人类显式确认（`allow_secret=true`，仅限人类 CLI/GUI 入口）才放行凭据原文。
+pub fn adopt_with_options(
+    p: &Project,
+    rels: &[String],
+    dry_run: bool,
+    allow_secret: bool,
+) -> Result<AdoptReport> {
     let mut report = AdoptReport {
         dry_run,
         ..Default::default()
@@ -62,6 +76,11 @@ pub fn adopt(p: &Project, rels: &[String], dry_run: bool) -> Result<AdoptReport>
         }
 
         let loaded = meta_io::load(&src)?;
+        let (gate, _) = crate::privacy::gate_secrets(&loaded.body, false, allow_secret)?;
+        if !gate.allowed {
+            report.skipped.push((rel.clone(), gate.message));
+            continue;
+        }
         let (kind, kind_ttl) = if loaded.kind_declared {
             p.config.resolve_kind(loaded.meta.kind_key())
         } else {
@@ -287,6 +306,52 @@ mod tests {
         assert!(!root.join("draft_note.md").exists());
         assert!(root.join(".quillbox/docs/draft_note.md").is_file());
 
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn adopt_blocks_secret_strays_untouched_in_dry_run_and_real() {
+        let (root, p) = temp_project("secret-gate");
+        let secret_text = "# 临时配置\n\nOPENAI_API_KEY=sk-abcdefghijklmnopqrstuvwxyz123456\n";
+        fs::write(root.join("含密钥草稿.md"), secret_text).unwrap();
+
+        for dry in [true, false] {
+            let rep = adopt(&p, &["含密钥草稿.md".to_string()], dry).unwrap();
+            assert!(rep.moved.is_empty(), "含密钥文件不得收编: {rep:?}");
+            assert_eq!(rep.skipped.len(), 1, "{rep:?}");
+            assert_eq!(rep.skipped[0].0, "含密钥草稿.md");
+            assert!(rep.skipped[0].1.contains("入库前密钥拦截"), "{}", rep.skipped[0].1);
+            assert_eq!(
+                fs::read_to_string(root.join("含密钥草稿.md")).unwrap(),
+                secret_text,
+                "原游离文件必须原样保留"
+            );
+            assert!(!root.join(".quillbox/docs/含密钥草稿.md").exists());
+        }
+        assert!(!root.join(".quillbox/docs/含密钥草稿.md").exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn adopt_allows_governance_prose_and_human_secret_override() {
+        let (root, p) = temp_project("secret-allow");
+        let prose = "# 记忆预算规则\n\ntoken 预算 1200 字，token: 预算上限说明。\n";
+        fs::write(root.join("预算规则.md"), prose).unwrap();
+        let rep = adopt(&p, &["预算规则.md".to_string()], false).unwrap();
+        assert_eq!(rep.moved.len(), 1, "正常治理文本应顺利收编: {rep:?}");
+        assert!(rep.skipped.is_empty());
+
+        let secret = "# 内部临时笔记\n\ntoken = supersecretvalue9988\n";
+        fs::write(root.join("人类已核对.md"), secret).unwrap();
+        let dry = adopt_with_options(&p, &["人类已核对.md".to_string()], true, true).unwrap();
+        assert_eq!(dry.moved.len(), 1);
+        assert!(root.join("人类已核对.md").exists(), "dry_run 不落盘");
+
+        let real = adopt_with_options(&p, &["人类已核对.md".to_string()], false, true).unwrap();
+        assert_eq!(real.moved.len(), 1);
+        assert!(!root.join("人类已核对.md").exists());
+        let loaded = meta_io::load(&root.join(".quillbox/docs/人类已核对.md")).unwrap();
+        assert_eq!(loaded.body, secret, "人类确认保留原文时不脱敏改写");
         let _ = fs::remove_dir_all(&root);
     }
 }

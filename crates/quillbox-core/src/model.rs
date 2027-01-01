@@ -109,7 +109,7 @@ impl Status {
 
 /// 文件身份。写进文件自身，因此文件被复制到别处也不会丢身份。
 /// `serde(default)`：旧版本写的 JSON 注释块缺少新字段时仍能解析。
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct Meta {
     pub id: String,
@@ -131,6 +131,24 @@ pub struct Meta {
     pub origin: String,
     /// 仅知识卡使用：被本卡显式替代的旧卡（id、相对路径或文件名）。
     pub supersedes: String,
+    /// 永不注入模型上下文；即使被检索命中，检索/上下文层也必须过滤。
+    #[serde(default)]
+    pub never_inject: bool,
+    /// 外部导入隔离标记：尚未经人工核对的资料，仍可检索但必须标 untrusted。
+    #[serde(default)]
+    pub quarantine: bool,
+    /// 内容来源类型：`human` | `agent` | `external`；空时按 `source` 推断。
+    #[serde(default)]
+    pub provenance: String,
+    /// 上游源文件路径（相对项目根或绝对路径）。
+    #[serde(default)]
+    pub source_path: String,
+    /// 上游源文件内容哈希（`meta_io::content_hash`），用于新鲜度核对。
+    #[serde(default)]
+    pub source_hash: String,
+    /// 最近一次人工核对上游源的时间（RFC3339）。
+    #[serde(default)]
+    pub verified_at: String,
 }
 
 impl Meta {
@@ -140,6 +158,22 @@ impl Meta {
             self.kind.as_str()
         } else {
             self.kind_name.as_str()
+        }
+    }
+
+    /// 是否属于不可全信的外部未审来源：等价于 `quarantine` 标记。
+    pub fn untrusted(&self) -> bool {
+        self.quarantine
+    }
+
+    /// 有效来源类型：显式 `provenance`（去首尾空白）优先；否则 `source == "human"` 为 `human`，其余为 `agent`。
+    pub fn effective_provenance(&self) -> &str {
+        if !self.provenance.trim().is_empty() {
+            self.provenance.trim()
+        } else if self.source == "human" {
+            "human"
+        } else {
+            "agent"
         }
     }
 }
@@ -177,7 +211,7 @@ pub struct Event {
 pub struct Proposal {
     /// `pr-<8 位十六进制>`
     pub id: String,
-    /// gc | trash_purge | adopt_all | cache_clean
+    /// gc | trash_purge | adopt_all | cache_clean | clean_dirs
     pub kind: String,
     /// JSON 对象字符串（如 `{"force":true}` 或 `{"days":0}`）
     pub args: String,

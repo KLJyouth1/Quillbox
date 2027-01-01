@@ -5,8 +5,9 @@
 //! 统一存储；写操作延迟提交，读入口先 `commit + reload`，保证批量同步只提交一次。
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 use tantivy::collector::{Count, TopDocs};
@@ -17,10 +18,10 @@ use tantivy::{Searcher, Term};
 use crate::chunk;
 use crate::engine::{self, Engine, Fields};
 use crate::error::Result;
-use crate::model::{Entry, Event, Proposal, Status};
+use crate::model::{Entry, Event, Meta, Proposal, Status};
 #[cfg(test)]
-use crate::model::{Kind, Meta};
-use crate::{hopfield, ppr, synonym};
+use crate::model::Kind;
+use crate::{hopfield, ppr, synonym, textio};
 use serde_json::json;
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -73,20 +74,164 @@ pub struct ChunkHit {
     pub score: f64,
     #[serde(skip)]
     pub text: String,
-    /// 仅 `search_chunks_explained` 填充：分数分解（各路名次/贡献、RRF、retention、importance）
+    /// 仅 `search_chunks_explained` / `SearchOptions.explain` 填充：分数分解
     #[serde(skip_serializing_if = "Option::is_none")]
     pub explain: Option<Explain>,
+    /// 来源处于外部隔离区（未核实资料，`meta.untrusted()`）
+    #[serde(default)]
+    pub untrusted: bool,
+    /// 绑定的上游源文件已缺失或哈希与索引记录不一致（`meta_io::source_freshness`）
+    #[serde(default)]
+    pub stale_source: bool,
+    /// 源新鲜度说明：stale 时给原因，已核对新鲜源给「源哈希已核对」，未跟踪源为空串
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub source_note: String,
+}
+
+/// 三档特征置信度类型别名（定义在 `hopfield::FeatureAssessment`，纯校准数学与搜索域解耦）。
+pub type AssessedConfidence = crate::hopfield::FeatureAssessment;
+
+/// 块级检索完整可选参数（供 `Index::search_chunks_full`）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SearchOptions {
+    pub kind: Option<String>,
+    pub status: Option<String>,
+    /// 双时态可见时刻（RFC3339 UTC）；设置时按 created/updated 近似回放历史可见块
+    pub as_of: Option<String>,
+    pub include_superseded: bool,
+    /// 是否允许检索外部隔离区（`meta.quarantine`）资料；默认 true 但命中标记 `untrusted` 并封顶 medium。
+    /// 无论该项为何值，`never_inject == true` 的文件永不注入。
+    pub include_quarantine: bool,
+    pub explain: bool,
+    /// Contextual BM25 上下文前缀路（消融实验可关）
+    pub with_context_route: bool,
+    /// PPR 图扩散路（消融实验可关）
+    pub with_ppr: bool,
+}
+
+impl Default for SearchOptions {
+    fn default() -> Self {
+        Self {
+            kind: None,
+            status: None,
+            as_of: None,
+            include_superseded: false,
+            include_quarantine: true,
+            explain: false,
+            with_context_route: true,
+            with_ppr: true,
+        }
+    }
+}
+
+/// 检索分段延迟（微秒）。各段口径：
+/// - `t_parse_us`：查询分词、虚词过滤、强词与标识符提取；
+/// - `t_bm25_us`：主 BM25 路（含 context_idx 子句与 OR 放宽重查）及语料块计数；
+/// - `t_routes_us`：heading / meta / assoc / PPR 其余召回路；
+/// - `t_fuse_us`：候选准入过滤（never_inject / kind / status / quarantine）、RRF 融合与候选构造；
+/// - `t_rank_us`：排序后处理、源新鲜度核对、三档置信度计算、Explain 与命中组装；
+/// - `t_total_us`：本次检索内部函数端到端墙钟总耗时。
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+pub struct SearchTiming {
+    pub t_parse_us: u64,
+    pub t_bm25_us: u64,
+    pub t_routes_us: u64,
+    pub t_fuse_us: u64,
+    pub t_rank_us: u64,
+    pub t_total_us: u64,
+}
+
+/// `search_chunks_full` 结构化结果：命中 + 三档置信度 + 拒答建议 + 分段计时 + 过滤透明度。
+/// 纯只读检索：不调用 `record_recall`，不修改 usage / synapse，便于评估台重复测量。
+#[derive(Debug, Clone, Serialize)]
+pub struct SearchOutcome {
+    pub hits: Vec<ChunkHit>,
+    pub confidence: AssessedConfidence,
+    pub relaxed: bool,
+    /// 建议拒答（空命中或特征评估建议 abstain）；此时 hits 仍保留供人工核查，note 给出明确不编造建议
+    pub abstain: bool,
+    /// 人类可读建议：abstain / low 时必非空；medium 提示核对原文；high 提示可引用并附行号
+    pub note: String,
+    /// 实际执行过的查询记录（原始查询，以及执行了 OR 放宽时追加的标注项；绝不编造未跑过的变体）
+    pub tried_queries: Vec<String>,
+    pub timing: SearchTiming,
+    /// 本次检索候选中因 `never_inject` 被剔除的不同文件数（在 limit 截断前过滤）
+    pub filtered_never_inject: usize,
+    /// 当前索引中块文档总数（用于评估报告语料规模归一）
+    pub corpus_chunks: usize,
 }
 
 pub struct Index {
     engine: Arc<Engine>,
 }
 
+struct InternalSearchResult {
+    hits: Vec<ChunkHit>,
+    base: hopfield::Confidence,
+    feature: hopfield::FeatureAssessment,
+    timing: SearchTiming,
+    relaxed: bool,
+    filtered_never_inject: usize,
+    tried_queries: Vec<String>,
+    abstain: bool,
+    note: String,
+    corpus_chunks: usize,
+}
+
+struct Cand {
+    chunk_id: i64,
+    hit: ChunkHit,
+    rrf: f64,
+    retention: f64,
+    importance: f64,
+    /// 覆盖率闸门用的全文（标题路径 + 正文 + 标题 + 摘要 + 标签，已繁简折叠）
+    hay: String,
+    created: String,
+    updated_s: String,
+}
+
+struct StageOutcome {
+    cands: Vec<Cand>,
+    contribs: HashMap<i64, Vec<RouteContrib>>,
+    lo_r: f64,
+    hi_r: f64,
+    lo_i: f64,
+    hi_i: f64,
+    filtered_never_inject: usize,
+}
+
+/// Contextual BM25 确定性上下文前缀（只进 `context_idx` 索引列，不进展示正文与 snippet）：
+/// 项目名 + 相对路径（含父目录 token）+ 文件名主干 + 标题与标题路径 + kind + 标签。
+fn context_prefix_for(entry: &Entry, project_name: &str, heading_path: &str) -> String {
+    let file_name = entry.rel_path.rsplit('/').next().unwrap_or(entry.rel_path.as_str());
+    let stem = file_name.rsplit_once('.').map(|(s, _)| s).unwrap_or(file_name);
+    let hp = if entry.title.trim().is_empty() {
+        heading_path.to_string()
+    } else {
+        format!("{} {}", entry.title, heading_path)
+    };
+    format!(
+        "{} {} {} {} {} {}",
+        project_name,
+        entry.rel_path,
+        stem,
+        hp,
+        entry.meta.kind_key(),
+        entry.meta.tags.join(" ")
+    )
+}
+
 /// 索引清单身份常量：任一变化都会使旧索引失效（fail-closed，自动从磁盘重建）。
-pub const MANIFEST_SCHEMA: &str = "2";
+pub const MANIFEST_SCHEMA: &str = "3";
 pub const CHUNKER_ID: &str = "markdown-section-600";
 pub const TOKENIZER_ID: &str = "cjk-single-bigram+unicode61+t2s:3221";
-pub const SCORING_ID: &str = "rrf60:w1.0,0.6,0.8,0.5,0.55;final0.70/0.15/0.15;hopfield6;synonym0.6;ppr0.5";
+pub const SCORING_ID: &str =
+    "rrf60:w1.0,0.6,0.8,0.5,0.55;final0.70/0.15/0.15;hopfield6;synonym0.6;ppr0.5;ctx";
+
+/// Contextual BM25 上下文前缀列（`context_idx`）在正文/标题 BM25 主路里的词权重：
+/// 低于标题（8.0）与正文（1.0），只做上下文补位而不盖过正文直接命中；工程默认值，可经 eval 消融调参。
+pub const W_CONTEXT: f32 = 0.8;
 
 /// 内容寻址 ID：`<prefix>-<sha256 前 16 位十六进制>`（统一换行后计算，跨平台/跨库稳定）。
 pub fn content_id(prefix: &str, text: &str) -> String {
@@ -165,18 +310,20 @@ fn text_term(field: tantivy::schema::Field, value: &str) -> TermQuery {
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn chunk_query(
     fields: &Fields,
     terms: &[String],
     or_mode: bool,
     w_heading: f32,
     w_text: f32,
+    w_context: f32,
     include_superseded: bool,
 ) -> Box<dyn Query> {
     let mut term_clauses: Vec<(Occur, Box<dyn Query>)> = Vec::new();
     for term in terms {
         let lt = term.to_lowercase();
-        let inner = BooleanQuery::new(vec![
+        let mut inner_clauses: Vec<(Occur, Box<dyn Query>)> = vec![
             (
                 Occur::Should,
                 Box::new(BoostQuery::new(
@@ -191,7 +338,18 @@ fn chunk_query(
                     w_text,
                 )) as Box<dyn Query>,
             ),
-        ]);
+        ];
+        // Contextual BM25：上下文前缀折进主 BM25 路（不新增 Explain.routes 路由名，消融可关）
+        if w_context > 0.0 {
+            inner_clauses.push((
+                Occur::Should,
+                Box::new(BoostQuery::new(
+                    Box::new(text_term(fields.context_idx, &lt)),
+                    w_context,
+                )) as Box<dyn Query>,
+            ));
+        }
+        let inner = BooleanQuery::new(inner_clauses);
         let occur = if or_mode { Occur::Should } else { Occur::Must };
         term_clauses.push((occur, Box::new(inner) as Box<dyn Query>));
     }
@@ -416,6 +574,37 @@ impl Index {
         Ok(Index { engine })
     }
 
+    /// 项目根目录：仅当索引位于标准 `<root>/.quillbox/index` 布局时返回 `<root>`，否则 None（不硬猜路径）。
+    fn project_root_of(&self) -> Option<PathBuf> {
+        let dir = self.engine.index_dir();
+        let qb = dir.parent()?;
+        if qb.file_name().and_then(|n| n.to_str()) != Some(".quillbox") {
+            return None;
+        }
+        let root = qb.parent()?;
+        if root.as_os_str().is_empty() {
+            None
+        } else {
+            Some(root.to_path_buf())
+        }
+    }
+
+    fn project_name_of(&self) -> String {
+        self.project_root_of()
+            .and_then(|r| r.file_name().map(|n| n.to_string_lossy().to_string()))
+            .unwrap_or_default()
+    }
+
+    /// 当前索引文档计数（文件数、块数）——只读 Count 查询，供评估台报告语料规模。
+    pub(crate) fn corpus_counts(&self) -> Result<(usize, usize)> {
+        self.engine.sync_view()?;
+        let searcher = self.engine.searcher();
+        let fields = self.engine.fields;
+        let docs = searcher.search(&engine::raw_term(fields.doc_type, "file"), &Count)?;
+        let chunks = searcher.search(&engine::raw_term(fields.doc_type, "chunk"), &Count)?;
+        Ok((docs, chunks))
+    }
+
     /// 立即落盘未提交的写入（读入口与 Drop 也会自动触发）。
     pub fn flush(&self) -> Result<()> {
         self.engine.flush_all()
@@ -473,6 +662,7 @@ impl Index {
     pub fn upsert(&self, e: &Entry, body: &str) -> Result<()> {
         self.engine.refresh_if_external()?;
         let entry = normalize_entry(e.clone());
+        let project_name = self.project_name_of();
         let chunks: Vec<(chunk::Chunk, String)> = chunk::split(&entry.rel_path, body)
             .into_iter()
             .map(|c| {
@@ -512,6 +702,7 @@ impl Index {
             ));
             for (j, (c, hash)) in chunks.iter().enumerate() {
                 let cid = start_id + (j as u64) + 1;
+                let ctx_text = context_prefix_for(&entry, &project_name, &c.heading_path);
                 w.add_document(engine::chunk_doc(
                     &fields,
                     &id,
@@ -523,6 +714,7 @@ impl Index {
                     hash,
                     c.line_start,
                     c.line_end,
+                    &ctx_text,
                 ))?;
             }
             w.add_document(engine::file_doc(&fields, &entry, body, first_chunk)?)?;
@@ -585,6 +777,7 @@ impl Index {
         entry.meta.status = status;
         entry.meta.updated = updated.to_string();
         normalize_days_left(&mut entry);
+        let project_name = self.project_name_of();
         {
             let w = engine::writer_slot(&self.engine.index, &mut st.writer)?;
             w.delete_term(Term::from_field_text(
@@ -598,6 +791,7 @@ impl Index {
                     &format!("chunks:{id}"),
                 ));
                 for c in &chunk_records {
+                    let ctx_text = context_prefix_for(&entry, &project_name, &c.heading_path);
                     w.add_document(engine::chunk_doc(
                         &fields,
                         id,
@@ -609,6 +803,7 @@ impl Index {
                         &c.content_hash,
                         c.line_start,
                         c.line_end,
+                        &ctx_text,
                     ))?;
                 }
             }
@@ -943,19 +1138,23 @@ impl Index {
     /// - 融合：RRF(k=60) 加权（A 1.0 / B 0.6 / C 0.8）；最终分 =
     ///   0.70·norm(RRF) + 0.15·retention + 0.15·norm(importance)，
     ///   norm 为候选集内 min-max（全同分给 0.5）；同分按 rel_path、行号、file_id 稳定排序。
+    ///
     /// 默认排除 `status = superseded` 的文件（旧结论不参与召回，借 agentmemory：召回旧事实比召回不到更糟）。
     /// 需要看被替代的旧卡时用 `search_chunks_including(.., true)`。查不到返回空 vec（absent）。
     pub fn search_chunks(&self, query: &str, limit: usize) -> Result<Vec<ChunkHit>> {
-        self.search_chunks_filtered(query, limit, false, None, false).map(|(h, _)| h)
+        self.search_chunks_filtered(query, limit, &SearchOptions::default())
+            .map(|r| r.hits)
     }
 
-    /// 带检索置信度的块级检索（Hopfield softmax 分布 + 归一化熵）。CLI/MCP recall 用它输出 `confidence`。
+    /// 带尺度鲁棒分布置信度的块级检索（`0.7·margin + 0.3·concentration`，CLI/MCP recall 沿用此口径）。
+    /// 需要三档（high/medium/low）、强词覆盖率与结构化拒答建议时用 `search_chunks_full`。
     pub fn search_chunks_assessed(
         &self,
         query: &str,
         limit: usize,
     ) -> Result<(Vec<ChunkHit>, hopfield::Confidence)> {
-        self.search_chunks_filtered(query, limit, false, None, false)
+        self.search_chunks_filtered(query, limit, &SearchOptions::default())
+            .map(|r| (r.hits, r.base))
     }
 
     /// 同 `search_chunks`，`include_superseded = true` 时把被替代的旧卡也纳入召回。
@@ -965,8 +1164,12 @@ impl Index {
         limit: usize,
         include_superseded: bool,
     ) -> Result<Vec<ChunkHit>> {
-        self.search_chunks_filtered(query, limit, include_superseded, None, false)
-            .map(|(h, _)| h)
+        let opts = SearchOptions {
+            include_superseded,
+            ..Default::default()
+        };
+        self.search_chunks_filtered(query, limit, &opts)
+            .map(|r| r.hits)
     }
 
     /// 双时态近似检索：只返回在 `as_of`（RFC3339 UTC）时刻「可见」的块——
@@ -978,14 +1181,46 @@ impl Index {
         limit: usize,
         as_of: &str,
     ) -> Result<Vec<ChunkHit>> {
-        self.search_chunks_filtered(query, limit, true, Some(as_of), false)
-            .map(|(h, _)| h)
+        let opts = SearchOptions {
+            include_superseded: true,
+            as_of: Some(as_of.to_string()),
+            ..Default::default()
+        };
+        self.search_chunks_filtered(query, limit, &opts)
+            .map(|r| r.hits)
     }
 
     /// 带解释的块级检索：每条命中附带 `explain`（各路名次与贡献、RRF、retention、importance、是否 OR 回退）。
     pub fn search_chunks_explained(&self, query: &str, limit: usize) -> Result<Vec<ChunkHit>> {
-        self.search_chunks_filtered(query, limit, false, None, true)
-            .map(|(h, _)| h)
+        let opts = SearchOptions {
+            explain: true,
+            ..Default::default()
+        };
+        self.search_chunks_filtered(query, limit, &opts)
+            .map(|r| r.hits)
+    }
+
+    /// 完整块级检索：三档置信度 + 强词覆盖率 + 结构化拒答/提示 + 分段计时 + Contextual BM25/PPR 消融开关。
+    /// 在 `limit` 截断前统一过滤 `never_inject`（及可选 `quarantine` / `kind` / `status`），保证返回条数足额有效。
+    /// 纯只读：不触发 `record_recall`，不污染使用计数与 Hebbian 突触。
+    pub fn search_chunks_full(
+        &self,
+        query: &str,
+        limit: usize,
+        opts: &SearchOptions,
+    ) -> Result<SearchOutcome> {
+        let r = self.search_chunks_filtered(query, limit, opts)?;
+        Ok(SearchOutcome {
+            hits: r.hits,
+            confidence: r.feature,
+            relaxed: r.relaxed,
+            abstain: r.abstain,
+            note: r.note,
+            tried_queries: r.tried_queries,
+            timing: r.timing,
+            filtered_never_inject: r.filtered_never_inject,
+            corpus_chunks: r.corpus_chunks,
+        })
     }
 
     /// 联想邻居：从种子文件沿 Hebbian 突触边找「常一起被召回」的文件（对称边，按时间衰减）。
@@ -1048,6 +1283,7 @@ impl Index {
         Ok(engine::get_text(&doc, fields.file_id).map(|s| s.to_string()))
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn chunk_route(
         &self,
         searcher: &Searcher,
@@ -1056,9 +1292,18 @@ impl Index {
         or_mode: bool,
         w_heading: f32,
         w_text: f32,
+        w_context: f32,
         include_superseded: bool,
     ) -> Result<Vec<i64>> {
-        let q = chunk_query(fields, terms, or_mode, w_heading, w_text, include_superseded);
+        let q = chunk_query(
+            fields,
+            terms,
+            or_mode,
+            w_heading,
+            w_text,
+            w_context,
+            include_superseded,
+        );
         let top = searcher.search(q.as_ref(), &TopDocs::with_limit(ROUTE_TOP_K * 4))?;
         if top.is_empty() {
             return Ok(Vec::new());
@@ -1121,296 +1366,376 @@ impl Index {
         Ok(out)
     }
 
+    #[allow(clippy::too_many_lines)]
     fn search_chunks_filtered(
         &self,
         query: &str,
         limit: usize,
-        include_superseded: bool,
-        as_of: Option<&str>,
-        with_explain: bool,
-    ) -> Result<(Vec<ChunkHit>, hopfield::Confidence)> {
-        let raw_terms = query_terms(query);
-        if raw_terms.is_empty() {
-            return Ok((Vec::new(), hopfield::Confidence::default()));
-        }
-        let filtered = filter_query_terms(&raw_terms);
-        let terms = if filtered.is_empty() { raw_terms } else { filtered };
-
+        opts: &SearchOptions,
+    ) -> Result<InternalSearchResult> {
+        let t_start = Instant::now();
         self.engine.sync_view()?;
         let fields = self.engine.fields;
         let searcher = self.engine.searcher();
+        let corpus_chunks =
+            searcher.search(&engine::raw_term(fields.doc_type, "chunk"), &Count)?;
 
+        let mut timing = SearchTiming::default();
+        let mut tried_queries = vec![query.to_string()];
         let mut relaxed = false;
-        let mut or_mode = false;
-        let mut primary =
-            self.chunk_route(&searcher, &fields, &terms, false, 8.0, 1.0, include_superseded)?;
-        if primary.is_empty() && terms.len() > 1 {
-            primary =
-                self.chunk_route(&searcher, &fields, &terms, true, 8.0, 1.0, include_superseded)?;
-            relaxed = true;
-            or_mode = true;
-        }
-        let heading =
-            self.chunk_route(&searcher, &fields, &terms, or_mode, 1.0, 0.0, include_superseded)?;
-        let meta = self.meta_route(&searcher, &fields, &terms, or_mode, include_superseded)?;
 
-        // 联想路（Hebbian 共召回）：由主路前 3 个文件沿突触边扩出邻居文件的首块
-        let mut assoc: Vec<i64> = Vec::new();
-        if !primary.is_empty() {
-            let mut seed_files: Vec<String> = Vec::new();
-            for cid in primary.iter().take(3).copied() {
-                if let Some(fid) = self.chunk_file_id(&searcher, &fields, cid)? {
-                    if !seed_files.contains(&fid) {
-                        seed_files.push(fid);
+        let tp = Instant::now();
+        let raw_terms = query_terms(query);
+        let filtered = filter_query_terms(&raw_terms);
+        let terms = if filtered.is_empty() { raw_terms } else { filtered };
+        let strong_terms = strong_query_terms(&terms);
+        let id_tokens = query_identifier_tokens(query);
+        timing.t_parse_us = tp.elapsed().as_micros() as u64;
+
+        let include_superseded = opts.include_superseded;
+        let stage = 'stage: {
+            if terms.is_empty() {
+                break 'stage StageOutcome {
+                    cands: Vec::new(),
+                    contribs: HashMap::new(),
+                    lo_r: 0.0,
+                    hi_r: 0.0,
+                    lo_i: 0.0,
+                    hi_i: 0.0,
+                    filtered_never_inject: 0,
+                };
+            }
+
+            // 1) 主 BM25 路（含 context_idx 上下文前缀子句 + OR 放宽）
+            let tb = Instant::now();
+            let w_ctx = if opts.with_context_route { W_CONTEXT } else { 0.0 };
+            let mut primary = self.chunk_route(
+                &searcher,
+                &fields,
+                &terms,
+                false,
+                8.0,
+                1.0,
+                w_ctx,
+                include_superseded,
+            )?;
+            let mut or_mode = false;
+            if primary.is_empty() && terms.len() > 1 {
+                primary = self.chunk_route(
+                    &searcher,
+                    &fields,
+                    &terms,
+                    true,
+                    8.0,
+                    1.0,
+                    w_ctx,
+                    include_superseded,
+                )?;
+                relaxed = true;
+                or_mode = true;
+                tried_queries.push(format!("{query}（OR 放宽）"));
+            }
+            timing.t_bm25_us = tb.elapsed().as_micros() as u64;
+
+            // 2) 其余召回路：heading / meta / assoc（Hebbian 联想）/ PPR 多跳扩散
+            let tr = Instant::now();
+            let mut heading = self.chunk_route(
+                &searcher,
+                &fields,
+                &terms,
+                or_mode,
+                1.0,
+                0.0,
+                0.0,
+                include_superseded,
+            )?;
+            let mut meta =
+                self.meta_route(&searcher, &fields, &terms, or_mode, include_superseded)?;
+
+            let mut assoc: Vec<i64> = Vec::new();
+            if !primary.is_empty() {
+                let mut seed_files: Vec<String> = Vec::new();
+                for cid in primary.iter().take(3).copied() {
+                    if let Some(fid) = self.chunk_file_id(&searcher, &fields, cid)? {
+                        if !seed_files.contains(&fid) {
+                            seed_files.push(fid);
+                        }
+                    }
+                }
+                for nb in self.synapse_neighbors(&seed_files, 5)? {
+                    if let Some(cid) = self.first_chunk_of(&nb)? {
+                        assoc.push(cid);
                     }
                 }
             }
-            for nb in self.synapse_neighbors(&seed_files, 5)? {
-                if let Some(cid) = self.first_chunk_of(&nb)? {
-                    assoc.push(cid);
-                }
-            }
-        }
-        // 扩散路（PPR，多跳；借 HippoRAG 2）：主路命中文件为种子（权重 1/(60+名次)），
-        // 在 file/tag 图谱（mention/supersede/tag/synonym/synapse）上做个性化 PageRank，取非种子文件前 3。
-        let mut ppr_cands: Vec<i64> = Vec::new();
-        {
-            let seed_chunks: Vec<i64> = if !primary.is_empty() {
-                primary.iter().take(5).copied().collect()
-            } else if !heading.is_empty() {
-                heading.iter().take(5).copied().collect()
-            } else {
-                meta.iter().take(5).copied().collect()
-            };
-            if !seed_chunks.is_empty() {
-                let mut seeds: HashMap<String, f64> = HashMap::new();
-                for (rank0, cid) in seed_chunks.iter().enumerate() {
-                    if let Some(fid) = self.chunk_file_id(&searcher, &fields, *cid)? {
-                        *seeds.entry(format!("file:{fid}")).or_insert(0.0) +=
-                            1.0 / (RRF_K + (rank0 + 1) as f64);
+
+            let mut ppr_cands: Vec<i64> = Vec::new();
+            if opts.with_ppr {
+                let seed_chunks: Vec<i64> = if !primary.is_empty() {
+                    primary.iter().take(5).copied().collect()
+                } else if !heading.is_empty() {
+                    heading.iter().take(5).copied().collect()
+                } else {
+                    meta.iter().take(5).copied().collect()
+                };
+                if !seed_chunks.is_empty() {
+                    let mut seeds: HashMap<String, f64> = HashMap::new();
+                    for (rank0, cid) in seed_chunks.iter().enumerate() {
+                        if let Some(fid) = self.chunk_file_id(&searcher, &fields, *cid)? {
+                            *seeds.entry(format!("file:{fid}")).or_insert(0.0) +=
+                                1.0 / (RRF_K + (rank0 + 1) as f64);
+                        }
                     }
-                }
-                self.ensure_edges()?;
-                if !seeds.is_empty() {
-                    let edges: Vec<GraphEdge> = {
-                        let st = self.engine.lock();
-                        st.mem.edges.values().cloned().collect()
-                    };
-                    let mut nodes: Vec<String> = Vec::new();
-                    let mut seen_nodes: HashSet<String> = HashSet::new();
-                    for e in &edges {
-                        for n in [&e.src, &e.dst] {
-                            if seen_nodes.insert(n.clone()) {
-                                nodes.push(n.clone());
+                    self.ensure_edges()?;
+                    if !seeds.is_empty() {
+                        let edges: Vec<GraphEdge> = {
+                            let st = self.engine.lock();
+                            st.mem.edges.values().cloned().collect()
+                        };
+                        let mut nodes: Vec<String> = Vec::new();
+                        let mut seen_nodes: HashSet<String> = HashSet::new();
+                        for e in &edges {
+                            for n in [&e.src, &e.dst] {
+                                if seen_nodes.insert(n.clone()) {
+                                    nodes.push(n.clone());
+                                }
+                            }
+                        }
+                        let triples: Vec<(String, String, f64)> = edges
+                            .iter()
+                            .map(|e| (e.src.clone(), e.dst.clone(), e.weight))
+                            .collect();
+                        let ranks = ppr::personalized_pagerank(
+                            &nodes,
+                            &triples,
+                            &seeds,
+                            ppr::PPR_DAMPING,
+                            ppr::PPR_MAX_ITERS,
+                            ppr::PPR_TOL,
+                        );
+                        let mut ranked: Vec<(String, f64)> = ranks
+                            .into_iter()
+                            .filter(|(n, v)| {
+                                n.starts_with("file:")
+                                    && *v >= PPR_MIN_MASS
+                                    && !seeds.contains_key(n)
+                            })
+                            .map(|(n, v)| (n["file:".len()..].to_string(), v))
+                            .collect();
+                        ranked.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+                        for (fid, _) in ranked.into_iter().take(PPR_TOP_K) {
+                            let status = {
+                                let st = self.engine.lock();
+                                st.mem.files.get(&fid).map(|e| e.meta.status)
+                            };
+                            if !include_superseded && status == Some(Status::Superseded) {
+                                continue;
+                            }
+                            if let Some(cid) = self.first_chunk_of(&fid)? {
+                                ppr_cands.push(cid);
                             }
                         }
                     }
-                    let triples: Vec<(String, String, f64)> = edges
-                        .iter()
-                        .map(|e| (e.src.clone(), e.dst.clone(), e.weight))
-                        .collect();
-                    let ranks = ppr::personalized_pagerank(
-                        &nodes,
-                        &triples,
-                        &seeds,
-                        ppr::PPR_DAMPING,
-                        ppr::PPR_MAX_ITERS,
-                        ppr::PPR_TOL,
-                    );
-                    let mut ranked: Vec<(String, f64)> = ranks
-                        .into_iter()
-                        .filter(|(n, v)| {
-                            n.starts_with("file:") && *v >= PPR_MIN_MASS && !seeds.contains_key(n)
-                        })
-                        .map(|(n, v)| (n["file:".len()..].to_string(), v))
-                        .collect();
-                    ranked.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-                    for (fid, _) in ranked.into_iter().take(PPR_TOP_K) {
-                        let status = {
-                            let st = self.engine.lock();
-                            st.mem.files.get(&fid).map(|e| e.meta.status)
-                        };
-                        if !include_superseded && status == Some(Status::Superseded) {
-                            continue;
-                        }
-                        if let Some(cid) = self.first_chunk_of(&fid)? {
-                            ppr_cands.push(cid);
-                        }
+                }
+            }
+            timing.t_routes_us = tr.elapsed().as_micros() as u64;
+
+            // 3) 候选准入过滤（RRF 与 limit 截断前！）：never_inject 永不注入，quarantine/kind/status 按 opts
+            let tf = Instant::now();
+            let mut all_set: HashSet<i64> = HashSet::new();
+            for route in [&primary, &heading, &meta, &assoc, &ppr_cands] {
+                all_set.extend(route.iter().copied());
+            }
+            let mut all_ids: Vec<i64> = all_set.into_iter().collect();
+            all_ids.sort_unstable();
+            let records = fetch_chunk_records(&searcher, &fields, &all_ids)?;
+            let need_files: HashSet<String> =
+                records.iter().map(|r| r.file_id.clone()).collect();
+            let (entries_map, usage_map) = {
+                let st = self.engine.lock();
+                let mut em: HashMap<String, Entry> = HashMap::new();
+                let mut um: HashMap<String, u64> = HashMap::new();
+                for fid in &need_files {
+                    if let Some(e) = st.mem.files.get(fid) {
+                        em.insert(fid.clone(), e.clone());
+                    }
+                    if let Some(u) = st.mem.usage.get(fid) {
+                        um.insert(fid.clone(), u.hits);
                     }
                 }
-            }
-        }
-        if primary.is_empty()
-            && heading.is_empty()
-            && meta.is_empty()
-            && assoc.is_empty()
-            && ppr_cands.is_empty()
-        {
-            return Ok((Vec::new(), hopfield::Confidence::default()));
-        }
+                (em, um)
+            };
 
-        // RRF 融合（k=60；路权：正文 1.0 / 标题 0.6 / 元信息 0.8 / 联想 0.5 / 扩散 0.55）
-        let mut rrf: HashMap<i64, f64> = HashMap::new();
-        let mut contribs: HashMap<i64, Vec<RouteContrib>> = HashMap::new();
-        let mut exempt_ids: HashSet<i64> = assoc.iter().copied().collect();
-        exempt_ids.extend(ppr_cands.iter().copied());
-        for (label, route, w) in [
-            ("bm25", &primary, 1.0_f64),
-            ("heading", &heading, 0.6),
-            ("meta", &meta, 0.8),
-            ("assoc", &assoc, 0.5),
-            ("ppr", &ppr_cands, PPR_ROUTE_WEIGHT),
-        ] {
-            for (rank0, id) in route.iter().enumerate() {
-                let contrib = w / (RRF_K + (rank0 + 1) as f64);
-                *rrf.entry(*id).or_insert(0.0) += contrib;
-                contribs.entry(*id).or_default().push(RouteContrib {
-                    route: label.into(),
-                    rank: rank0 + 1,
-                    weight: w,
-                    contrib,
+            let mut allowed_chunks: HashSet<i64> = HashSet::with_capacity(records.len());
+            let mut ni_files: HashSet<String> = HashSet::new();
+            for r in &records {
+                let Some(entry) = entries_map.get(&r.file_id) else {
+                    continue;
+                };
+                if entry.meta.never_inject {
+                    ni_files.insert(r.file_id.clone());
+                    continue;
+                }
+                if !opts.include_quarantine && entry.meta.quarantine {
+                    continue;
+                }
+                if !include_superseded && entry.meta.status == Status::Superseded {
+                    continue;
+                }
+                if let Some(k) = opts.kind.as_deref() {
+                    if entry.meta.kind_key() != k {
+                        continue;
+                    }
+                }
+                if let Some(s) = opts.status.as_deref() {
+                    if entry.meta.status.as_str() != s {
+                        continue;
+                    }
+                }
+                allowed_chunks.insert(r.chunk_id as i64);
+            }
+            primary.retain(|id| allowed_chunks.contains(id));
+            heading.retain(|id| allowed_chunks.contains(id));
+            meta.retain(|id| allowed_chunks.contains(id));
+            assoc.retain(|id| allowed_chunks.contains(id));
+            ppr_cands.retain(|id| allowed_chunks.contains(id));
+            let filtered_never_inject = ni_files.len();
+
+            // 4) RRF 融合（k=60；路权：正文 1.0 / 标题 0.6 / 元信息 0.8 / 联想 0.5 / 扩散 0.55）
+            let mut rrf: HashMap<i64, f64> = HashMap::new();
+            let mut contribs: HashMap<i64, Vec<RouteContrib>> = HashMap::new();
+            let mut exempt_ids: HashSet<i64> = assoc.iter().copied().collect();
+            exempt_ids.extend(ppr_cands.iter().copied());
+            for (label, route, w) in [
+                ("bm25", &primary, 1.0_f64),
+                ("heading", &heading, 0.6),
+                ("meta", &meta, 0.8),
+                ("assoc", &assoc, 0.5),
+                ("ppr", &ppr_cands, PPR_ROUTE_WEIGHT),
+            ] {
+                for (rank0, id) in route.iter().enumerate() {
+                    let contrib = w / (RRF_K + (rank0 + 1) as f64);
+                    *rrf.entry(*id).or_insert(0.0) += contrib;
+                    contribs.entry(*id).or_default().push(RouteContrib {
+                        route: label.into(),
+                        rank: rank0 + 1,
+                        weight: w,
+                        contrib,
+                    });
+                }
+            }
+
+            let mut cands: Vec<Cand> = Vec::new();
+            let mut seen_cids: HashSet<i64> = HashSet::new();
+            for r in records {
+                let chunk_id = r.chunk_id as i64;
+                if !allowed_chunks.contains(&chunk_id) || !seen_cids.insert(chunk_id) {
+                    continue;
+                }
+                if !rrf.contains_key(&chunk_id) {
+                    continue;
+                }
+                let Some(entry) = entries_map.get(&r.file_id) else {
+                    continue;
+                };
+                let kind = entry.meta.kind_key().to_string();
+                let status = entry.meta.status.as_str().to_string();
+                let tags_raw = entry.meta.tags.join("\u{1}");
+                let hay = crate::t2s::fold_t2s(&format!(
+                    "{} {} {} {} {}",
+                    r.heading_path, r.text, entry.title, entry.summary, tags_raw
+                ))
+                .to_lowercase();
+                let usage_hits = usage_map.get(&r.file_id).copied().unwrap_or(0) as u32;
+                let rrf_val = *rrf.get(&chunk_id).unwrap_or(&0.0);
+                cands.push(Cand {
+                    chunk_id,
+                    rrf: rrf_val,
+                    retention: retention_factor(&entry.meta.updated, &kind),
+                    importance: importance_raw(&kind, &status, entry.refs, usage_hits),
+                    hay,
+                    created: entry.meta.created.clone(),
+                    updated_s: entry.meta.updated.clone(),
+                    hit: ChunkHit {
+                        file_id: r.file_id.clone(),
+                        chunk_hash: r.content_hash.clone(),
+                        rel_path: entry.rel_path.clone(),
+                        title: entry.title.clone(),
+                        kind,
+                        status,
+                        heading_path: r.heading_path.clone(),
+                        line_start: r.line_start,
+                        line_end: r.line_end,
+                        snippet: textio::sanitize_surrogates(&make_snippet(&r.text, query, 70)),
+                        score: 0.0,
+                        text: r.text.clone(),
+                        explain: None,
+                        untrusted: entry.meta.untrusted(),
+                        stale_source: false,
+                        source_note: String::new(),
+                    },
                 });
             }
-        }
 
-        // 读候选块（附文件缓存 Entry 与 usage.hits）
-        let ids: Vec<i64> = rrf.keys().copied().collect();
-        let records = fetch_chunk_records(&searcher, &fields, &ids)?;
-        let need_files: HashSet<String> = records.iter().map(|r| r.file_id.clone()).collect();
-        let (entries_map, usage_map) = {
-            let st = self.engine.lock();
-            let mut em: HashMap<String, Entry> = HashMap::new();
-            let mut um: HashMap<String, u64> = HashMap::new();
-            for fid in &need_files {
-                if let Some(e) = st.mem.files.get(fid) {
-                    em.insert(fid.clone(), e.clone());
-                }
-                if let Some(u) = st.mem.usage.get(fid) {
-                    um.insert(fid.clone(), u.hits);
+            // OR 回退的覆盖率闸门：至少一半强词字面出现；联想/扩散候选豁免
+            if relaxed && !cands.is_empty() {
+                let need = terms.len().div_ceil(2);
+                let terms_l: Vec<String> = terms.iter().map(|t| t.to_lowercase()).collect();
+                let strong: Vec<String> = terms
+                    .iter()
+                    .filter(|t| t.chars().count() >= 2)
+                    .map(|t| t.to_lowercase())
+                    .collect();
+                let need_strong = strong.len().div_ceil(2).min(3);
+                cands.retain(|c| {
+                    if exempt_ids.contains(&c.chunk_id) {
+                        return true;
+                    }
+                    if strong.is_empty() {
+                        terms_l.iter().filter(|t| c.hay.contains(t.as_str())).count() >= need
+                    } else {
+                        strong.iter().filter(|t| c.hay.contains(t.as_str())).count() >= need_strong
+                    }
+                });
+                let has_direct = cands.iter().any(|c| !exempt_ids.contains(&c.chunk_id));
+                if cands.is_empty() || !has_direct {
+                    cands.clear();
                 }
             }
-            (em, um)
-        };
-        struct Cand {
-            chunk_id: i64,
-            hit: ChunkHit,
-            rrf: f64,
-            retention: f64,
-            importance: f64,
-            /// 覆盖率闸门用的全文（标题路径 + 正文 + 标题 + 摘要 + 标签，已繁简折叠）
-            hay: String,
-            created: String,
-            updated_s: String,
-        }
-        let mut cands: Vec<Cand> = Vec::new();
-        for r in records {
-            let Some(entry) = entries_map.get(&r.file_id) else {
-                continue;
-            };
-            let chunk_id = r.chunk_id as i64;
-            let kind = entry.meta.kind_key().to_string();
-            let status = entry.meta.status.as_str().to_string();
-            let tags_raw = entry.meta.tags.join("\u{1}");
-            let hay = crate::t2s::fold_t2s(&format!(
-                "{} {} {} {} {}",
-                r.heading_path, r.text, entry.title, entry.summary, tags_raw
-            ))
-            .to_lowercase();
-            let usage_hits = usage_map.get(&r.file_id).copied().unwrap_or(0) as u32;
-            let rrf_val = *rrf.get(&chunk_id).unwrap_or(&0.0);
-            cands.push(Cand {
-                chunk_id,
-                rrf: rrf_val,
-                retention: retention_factor(&entry.meta.updated, &kind),
-                importance: importance_raw(&kind, &status, entry.refs, usage_hits),
-                hay,
-                created: entry.meta.created.clone(),
-                updated_s: entry.meta.updated.clone(),
-                hit: ChunkHit {
-                    file_id: r.file_id.clone(),
-                    chunk_hash: r.content_hash.clone(),
-                    rel_path: entry.rel_path.clone(),
-                    title: entry.title.clone(),
-                    kind,
-                    status,
-                    heading_path: r.heading_path.clone(),
-                    line_start: r.line_start,
-                    line_end: r.line_end,
-                    snippet: make_snippet(&r.text, query, 70),
-                    score: 0.0,
-                    text: r.text.clone(),
-                    explain: None,
-                },
-            });
-        }
 
-        // OR 回退的覆盖率闸门：至少一半查询词字面出现；联想路候选不受此限
-        if relaxed {
-            let need = terms.len().div_ceil(2);
-            let terms_l: Vec<String> = terms.iter().map(|t| t.to_lowercase()).collect();
-            let strong: Vec<String> = terms
-                .iter()
-                .filter(|t| t.chars().count() >= 2)
-                .map(|t| t.to_lowercase())
-                .collect();
-            let need_strong = strong.len().div_ceil(2).min(3);
-            cands.retain(|c| {
-                if exempt_ids.contains(&c.chunk_id) {
-                    return true;
-                }
-                if strong.is_empty() {
-                    terms_l.iter().filter(|t| c.hay.contains(t.as_str())).count() >= need
-                } else {
-                    strong.iter().filter(|t| c.hay.contains(t.as_str())).count() >= need_strong
-                }
-            });
-            let has_direct = cands.iter().any(|c| !exempt_ids.contains(&c.chunk_id));
-            if cands.is_empty() || !has_direct {
-                return Ok((Vec::new(), hopfield::Confidence::default()));
+            // 双时态可见性过滤
+            if let Some(at) = opts.as_of.as_deref() {
+                cands.retain(|c| as_of_visible(&c.created, &c.updated_s, &c.hit.status, at));
             }
-        }
 
-        // 双时态可见性过滤
-        if let Some(at) = as_of {
-            cands.retain(|c| as_of_visible(&c.created, &c.updated_s, &c.hit.status, at));
-            if cands.is_empty() {
-                return Ok((Vec::new(), hopfield::Confidence::default()));
-            }
-        }
-
-        // 候选集内 min-max 归一（全同分给 0.5）
-        let (lo_r, hi_r) = min_max(cands.iter().map(|c| c.rrf));
-        let (lo_i, hi_i) = min_max(cands.iter().map(|c| c.importance));
-        for c in &mut cands {
-            let nr = norm(c.rrf, lo_r, hi_r);
-            let ni = norm(c.importance, lo_i, hi_i);
-            c.hit.score = W_REL * nr + W_RECENCY * c.retention + W_IMPORTANCE * ni;
-        }
-        // 尺度鲁棒置信度：对原始 RRF 降序取前 8 名，按「优势间隔 (s1−s2)/s1 + 质量集中度(HHI)」评估。
-        let mut rrf_sorted: Vec<f64> = cands.iter().map(|c| c.rrf).collect();
-        rrf_sorted.sort_by(|a, b| b.total_cmp(a));
-        let confidence = hopfield::assess(&rrf_sorted);
-        if with_explain {
+            // 候选集内 min-max 归一（全同分给 0.5）
+            let (lo_r, hi_r) = min_max(cands.iter().map(|c| c.rrf));
+            let (lo_i, hi_i) = min_max(cands.iter().map(|c| c.importance));
             for c in &mut cands {
                 let nr = norm(c.rrf, lo_r, hi_r);
                 let ni = norm(c.importance, lo_i, hi_i);
-                c.hit.explain = Some(Explain {
-                    routes: contribs.remove(&c.chunk_id).unwrap_or_default(),
-                    rrf: c.rrf,
-                    rrf_norm: nr,
-                    retention: c.retention,
-                    importance_raw: c.importance,
-                    importance_norm: ni,
-                    score: c.hit.score,
-                    relaxed,
-                    as_of: as_of.map(|s| s.to_string()),
-                    confidence: confidence.confidence,
-                    low_confidence: confidence.low,
-                    confidence_margin: confidence.margin,
-                    confidence_concentration: confidence.concentration,
-                });
+                c.hit.score = W_REL * nr + W_RECENCY * c.retention + W_IMPORTANCE * ni;
             }
-        }
+            timing.t_fuse_us = tf.elapsed().as_micros() as u64;
+
+            break 'stage StageOutcome {
+                cands,
+                contribs,
+                lo_r,
+                hi_r,
+                lo_i,
+                hi_i,
+                filtered_never_inject,
+            };
+        };
+
+        // 排序、源新鲜度（只对 top limit 的不同文件做文件 I/O 核对，不在锁内读盘）、三档置信度与 Explain
+        let tk = Instant::now();
+        let mut rrf_sorted: Vec<f64> = stage.cands.iter().map(|c| c.rrf).collect();
+        rrf_sorted.sort_by(|a, b| b.total_cmp(a));
+        let base = hopfield::assess(&rrf_sorted);
+
+        let mut cands = stage.cands;
         cands.sort_by(|a, b| {
             b.hit
                 .score
@@ -1419,10 +1744,172 @@ impl Index {
                 .then_with(|| a.hit.line_start.cmp(&b.hit.line_start))
                 .then_with(|| a.hit.file_id.cmp(&b.hit.file_id))
         });
-        Ok((
-            cands.into_iter().take(limit.max(1)).map(|c| c.hit).collect(),
-            confidence,
-        ))
+        let contribs = stage.contribs;
+        let (lo_r, hi_r, lo_i, hi_i) = (stage.lo_r, stage.hi_r, stage.lo_i, stage.hi_i);
+        let filtered_never_inject = stage.filtered_never_inject;
+        let take_n = limit.max(1);
+
+        // 收集 top 命中的 Meta 后在锁外调用 source_freshness
+        let mut top_fids: Vec<String> = Vec::new();
+        for c in cands.iter().take(take_n) {
+            if !top_fids.contains(&c.hit.file_id) {
+                top_fids.push(c.hit.file_id.clone());
+            }
+        }
+        let metas: HashMap<String, Meta> = {
+            let st = self.engine.lock();
+            top_fids
+                .iter()
+                .filter_map(|fid| st.mem.files.get(fid).map(|e| (fid.clone(), e.meta.clone())))
+                .collect()
+        };
+        let mut src_info: HashMap<String, (bool, String)> = HashMap::new();
+        if let Some(root) = self.project_root_of() {
+            for (fid, meta) in &metas {
+                let sf = crate::meta_io::source_freshness(&root, meta);
+                let stale = (sf.has_source || !meta.source_hash.trim().is_empty()) && !sf.fresh;
+                let note = if stale {
+                    if sf.reason.trim().is_empty() {
+                        "上游源文件已缺失或哈希不匹配（stale_source）".to_string()
+                    } else {
+                        sf.reason.clone()
+                    }
+                } else if sf.checked && sf.fresh {
+                    "源哈希已核对".to_string()
+                } else {
+                    String::new()
+                };
+                src_info.insert(fid.clone(), (stale, note));
+            }
+        }
+
+        let feature = if let Some(top1) = cands.first() {
+            let coverage = query_coverage_of(
+                &top1.hit.title,
+                &top1.hit.heading_path,
+                &top1.hit.text,
+                &strong_terms,
+            );
+            let route_hits = contribs
+                .get(&top1.chunk_id)
+                .map(|v| v.iter().map(|rc| rc.route.as_str()).collect::<HashSet<_>>().len())
+                .unwrap_or(0);
+            let exact_id_hit = if id_tokens.is_empty() {
+                false
+            } else {
+                let text_l = crate::t2s::fold_t2s(&top1.hit.text).to_lowercase();
+                let title_l = crate::t2s::fold_t2s(&top1.hit.title).to_lowercase();
+                let rel_l = top1.hit.rel_path.to_lowercase();
+                id_tokens.iter().any(|tok| {
+                    let tl = tok.to_lowercase();
+                    text_l.contains(tl.as_str())
+                        || title_l.contains(tl.as_str())
+                        || rel_l.contains(tl.as_str())
+                })
+            };
+            let top1_stale = src_info
+                .get(&top1.hit.file_id)
+                .map(|(s, _)| *s)
+                .unwrap_or(false);
+            let mut f = hopfield::assess_features(
+                &rrf_sorted,
+                coverage,
+                route_hits,
+                exact_id_hit,
+                top1_stale,
+            );
+            if top1.hit.untrusted {
+                if f.tier == "high" {
+                    f.tier = "medium".to_string();
+                }
+                f.reasons.push("来源处于外部隔离区（未核实资料）".to_string());
+                f.low = f.tier == "low";
+            }
+            f
+        } else {
+            hopfield::assess_features(&rrf_sorted, 0.0, 0, false, false)
+        };
+
+        let mut hits: Vec<ChunkHit> = Vec::with_capacity(take_n.min(cands.len()));
+        for c in cands.into_iter().take(take_n) {
+            let explain = if opts.explain {
+                let cand_cov = query_coverage_of(
+                    &c.hit.title,
+                    &c.hit.heading_path,
+                    &c.hit.text,
+                    &strong_terms,
+                );
+                Some(Explain {
+                    routes: contribs.get(&c.chunk_id).cloned().unwrap_or_default(),
+                    rrf: c.rrf,
+                    rrf_norm: norm(c.rrf, lo_r, hi_r),
+                    retention: c.retention,
+                    importance_raw: c.importance,
+                    importance_norm: norm(c.importance, lo_i, hi_i),
+                    score: c.hit.score,
+                    relaxed,
+                    as_of: opts.as_of.clone(),
+                    confidence: base.confidence,
+                    low_confidence: base.low,
+                    confidence_margin: base.margin,
+                    confidence_concentration: base.concentration,
+                    confidence_tier: feature.tier.clone(),
+                    coverage: cand_cov,
+                })
+            } else {
+                None
+            };
+            let (stale, source_note) =
+                src_info.get(&c.hit.file_id).cloned().unwrap_or((false, String::new()));
+            let mut h = c.hit;
+            h.explain = explain;
+            h.stale_source = stale;
+            h.source_note = source_note;
+            hits.push(h);
+        }
+
+        let abstain = feature.abstain || hits.is_empty();
+        let kw_suggestion = strong_terms.iter().take(6).cloned().collect::<Vec<_>>().join(" ");
+        let note = if hits.is_empty() || abstain {
+            let mut s = String::from(
+                "未找到足够可信的内容（not_found 建议）：请如实告知用户没有找到，不要编造；可换关键词/错误码或扩大范围重试。",
+            );
+            if !kw_suggestion.is_empty() {
+                s.push_str(&format!(
+                    " 可尝试精简为强关键词组合：{kw_suggestion}，或补充具体错误码/文件路径。"
+                ));
+            }
+            s
+        } else if feature.tier == "low" {
+            let mut s = format!(
+                "低置信度提示：检索置信度偏低（{}），不建议直接采信。请核对出处与原文行号、人工复核，或换个说法/补充错误码重试。",
+                feature.reasons.join("；")
+            );
+            if !kw_suggestion.is_empty() {
+                s.push_str(&format!(" 可尝试强关键词：{kw_suggestion}。"));
+            }
+            s
+        } else if feature.tier == "medium" {
+            String::from("中等置信度：引用时请附出处并核对原文")
+        } else {
+            String::from("高置信度：可直接引用，建议附带来源行号")
+        };
+
+        timing.t_rank_us = tk.elapsed().as_micros() as u64;
+        timing.t_total_us = t_start.elapsed().as_micros() as u64;
+
+        Ok(InternalSearchResult {
+            hits,
+            base,
+            feature,
+            timing,
+            relaxed,
+            filtered_never_inject,
+            tried_queries,
+            abstain,
+            note,
+            corpus_chunks,
+        })
     }
 
     /// 记录一次召回（使用强化）：`usage` 计数 +1，并对同批命中的前 5 个文件做
@@ -1671,7 +2158,7 @@ const STOP_WORDS: &[&str] = &[
     "他们", "可以", "需要", "应该",
 ];
 
-fn filter_query_terms(terms: &[String]) -> Vec<String> {
+pub(crate) fn filter_query_terms(terms: &[String]) -> Vec<String> {
     terms
         .iter()
         .filter(|t| {
@@ -1680,6 +2167,94 @@ fn filter_query_terms(terms: &[String]) -> Vec<String> {
         })
         .cloned()
         .collect()
+}
+
+/// 候选块对查询强词的覆盖率：`title + heading_path + text`（繁简折叠 + 小写）中包含强词的比例。
+fn query_coverage_of(title: &str, heading_path: &str, text: &str, strong_terms: &[String]) -> f64 {
+    if strong_terms.is_empty() {
+        return 1.0;
+    }
+    let hay = crate::t2s::fold_t2s(&format!("{title} {heading_path} {text}")).to_lowercase();
+    let hit_cnt = strong_terms.iter().filter(|t| hay.contains(t.as_str())).count();
+    hit_cnt as f64 / strong_terms.len() as f64
+}
+
+/// 强词列表：过滤虚词后的词项中取字符数 ≥2 的词（去重、小写），若全为单字则回退全部去重词项。
+/// 与 OR 覆盖闸门同一强词哲学，供覆盖率特征、改写建议与 grep 基线关键词提取共用。
+pub(crate) fn strong_query_terms(terms: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    for t in terms {
+        if t.chars().count() >= 2 {
+            let low = t.to_lowercase();
+            if seen.insert(low.clone()) {
+                out.push(low);
+            }
+        }
+    }
+    if out.is_empty() {
+        for t in terms {
+            let low = t.to_lowercase();
+            if seen.insert(low.clone()) {
+                out.push(low);
+            }
+        }
+    }
+    out
+}
+
+/// 提取查询中的「精确标识符」token（已转小写）：
+/// 路径（含 `/` 或 `\`）、常见源码/文档扩展名文件、全大写错误码（含数字/下划线或长度 ≥6，如 ERR_4091 / ECONNRESET），
+/// 以及引号包裹的短语（`"..."` / `` `...` `` / `「...」`）。用于 exact_identifier_hit 特征。
+pub(crate) fn query_identifier_tokens(query: &str) -> Vec<String> {
+    const EXTS: [&str; 22] = [
+        ".rs", ".py", ".md", ".js", ".ts", ".go", ".java", ".c", ".cpp", ".toml", ".json", ".yaml",
+        ".yml", ".sh", ".ps1", ".sql", ".txt", ".mdx", ".tsx", ".jsx", ".kt", ".xml",
+    ];
+    const TRIM_CHARS: &[char] = &[
+        '"', '\'', '`', '(', ')', '[', ']', '{', '}', ',', ';', ':', '：', '，', '。', '？', '?', '!', '！', '、',
+    ];
+    let mut out: Vec<String> = Vec::new();
+    let mut push_uniq = |s: String| {
+        if !s.is_empty() && !out.contains(&s) {
+            out.push(s);
+        }
+    };
+
+    for (open, close) in [('"', '"'), ('「', '」'), ('`', '`')] {
+        let mut rest = query;
+        while let Some(s) = rest.find(open) {
+            let after = &rest[s + open.len_utf8()..];
+            if let Some(e) = after.find(close) {
+                let phrase = after[..e].trim();
+                if phrase.chars().count() >= 2 {
+                    push_uniq(phrase.to_lowercase());
+                }
+                rest = &after[e + close.len_utf8()..];
+            } else {
+                break;
+            }
+        }
+    }
+
+    for raw in query.split_whitespace() {
+        let tok = raw.trim_matches(|c: char| TRIM_CHARS.contains(&c));
+        if tok.is_empty() {
+            continue;
+        }
+        let low = tok.to_ascii_lowercase();
+        let is_path = (tok.contains('/') || tok.contains('\\')) && tok.chars().count() >= 3;
+        let has_ext = EXTS.iter().any(|ext| low.ends_with(ext));
+        let len_ok = tok.len() >= 4;
+        let all_caps_code = len_ok
+            && tok.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+            && tok.chars().any(|c| c.is_ascii_uppercase())
+            && (tok.contains('_') || tok.chars().any(|c| c.is_ascii_digit()) || tok.len() >= 6);
+        if is_path || has_ext || all_caps_code {
+            push_uniq(low);
+        }
+    }
+    out
 }
 
 // ── 联想记忆（Hebbian 突触）与检索解释 ──────────────────────────────────
@@ -1733,6 +2308,12 @@ pub struct Explain {
     /// 质量集中度（HHI 归一化）
     #[serde(default)]
     pub confidence_concentration: f64,
+    /// 三档置信度标签（`high` / `medium` / `low`，查询级特征融合评估；上方 confidence/low_confidence 保持尺度鲁棒分布口径以兼容 CLI/MCP）
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub confidence_tier: String,
+    /// 该候选块对查询强词的覆盖率 [0,1]
+    #[serde(default)]
+    pub coverage: f64,
 }
 
 /// 扩散路（PPR 多跳）路权、取前 K 个非种子文件、最小质量阈值
@@ -2638,5 +3219,311 @@ mod tests {
         assert!(hits.len() >= 5);
         assert!(conf.low, "同分并列应判低置信: {conf:?}");
         assert!(conf.confidence < 0.2, "{conf:?}");
+    }
+}
+
+#[cfg(test)]
+mod wave1_tests {
+    use super::*;
+    use crate::project::Project;
+
+    fn project(name: &str) -> (std::path::PathBuf, Project) {
+        let root = std::env::temp_dir().join(format!(
+            "qb-wave1-{name}-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let p = Project::init(&root).unwrap();
+        (root, p)
+    }
+
+    #[test]
+    fn contextual_bm25_ranks_path_context_and_ablation_disables_it() {
+        assert_eq!(MANIFEST_SCHEMA, "3");
+        assert!(SCORING_ID.ends_with(";ctx"));
+
+        let (_root, p) = project("ctx-bm25");
+        let idx = p.index().unwrap();
+        assert!(idx.manifest_status().unwrap().ok);
+
+        let a = Entry {
+            rel_path: ".quillbox/docs/db-migration/rollback-runbook.md".into(),
+            title: "注意事项".into(),
+            size: 80,
+            meta: Meta {
+                id: "qb-ctx-a".into(),
+                status: Status::Active,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let b = Entry {
+            rel_path: ".quillbox/docs/general/ops-notes.md".into(),
+            title: "日常说明".into(),
+            size: 80,
+            meta: Meta {
+                id: "qb-ctx-b".into(),
+                status: Status::Active,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        idx.upsert(&a, "## 注意事项\n\n它必须在低峰期执行，否则锁表会阻塞写入。\n")
+            .unwrap();
+        idx.upsert(&b, "## 日常记录\n\n它必须在低峰期执行，锁表现象曾在压测里被记录。\n")
+            .unwrap();
+
+        // 查询含文件/目录上下文词 rollback / runbook 与正文词「锁表」：A 因 context_idx 排到第一
+        let on = idx
+            .search_chunks_full("rollback runbook 锁表", 10, &SearchOptions::default())
+            .unwrap();
+        assert!(!on.hits.is_empty());
+        assert_eq!(on.hits[0].rel_path, a.rel_path, "上下文前缀应让 A 排第一: {on:?}");
+        assert!(on.hits[0].text.contains("它必须在低峰期执行"));
+        assert!(!on.hits[0].text.contains("rollback"), "context_idx 不得混入展示正文");
+        assert!(
+            !on.hits[0].snippet.to_lowercase().contains("rollback"),
+            "snippet 不得包含上下文前缀词: {}",
+            on.hits[0].snippet
+        );
+
+        // 纯上下文查询（正文完全不含 rollback/runbook）也能召回，但关闭 context_route 后消失
+        let pure_on = idx
+            .search_chunks_full("rollback runbook", 10, &SearchOptions::default())
+            .unwrap();
+        assert_eq!(
+            pure_on.hits.first().map(|h| h.rel_path.as_str()),
+            Some(a.rel_path.as_str()),
+            "{pure_on:?}"
+        );
+        let pure_off = idx
+            .search_chunks_full(
+                "rollback runbook",
+                10,
+                &SearchOptions {
+                    with_context_route: false,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert!(
+            pure_off.hits.iter().all(|h| h.rel_path != a.rel_path),
+            "关闭上下文路后纯路径词查询不应再靠 context_idx 命中 A: {pure_off:?}"
+        );
+
+        // 父目录名 token（db-migration → db / migration）同样进入上下文前缀
+        let dir_q = idx
+            .search_chunks_full("db migration 锁表", 5, &SearchOptions::default())
+            .unwrap();
+        assert_eq!(
+            dir_q.hits.first().map(|h| h.rel_path.as_str()),
+            Some(a.rel_path.as_str())
+        );
+        assert!(dir_q.timing.t_total_us >= dir_q.timing.t_parse_us);
+        assert!(dir_q.corpus_chunks >= 2);
+    }
+
+    #[test]
+    fn never_inject_excluded_before_limit_across_all_chunk_searches() {
+        let (_root, p) = project("never-inject");
+        let idx = p.index().unwrap();
+
+        for i in 0..4 {
+            let e = Entry {
+                rel_path: format!(".quillbox/docs/secret-{i}.md"),
+                title: format!("内部草稿{i}"),
+                size: 50,
+                meta: Meta {
+                    id: format!("qb-ni-{i}"),
+                    status: Status::Active,
+                    created: "2026-01-01T00:00:00Z".into(),
+                    updated: "2026-01-01T00:00:00Z".into(),
+                    never_inject: true,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            idx.upsert(&e, "紫罗兰密钥轮换暗号 紫罗兰密钥轮换暗号 紫罗兰密钥轮换暗号")
+                .unwrap();
+        }
+        let visible = Entry {
+            rel_path: ".quillbox/docs/visible.md".into(),
+            title: "公开手册".into(),
+            size: 50,
+            meta: Meta {
+                id: "qb-normal".into(),
+                status: Status::Active,
+                created: "2026-01-01T00:00:00Z".into(),
+                updated: "2026-01-01T00:00:00Z".into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        idx.upsert(&visible, "紫罗兰密钥轮换暗号 的正常公开操作说明。")
+            .unwrap();
+
+        let hits = idx.search_chunks("紫罗兰密钥轮换暗号", 10).unwrap();
+        assert_eq!(hits.len(), 1, "never_inject 即使 BM25 更高也永不注入: {hits:?}");
+        assert_eq!(hits[0].file_id, "qb-normal");
+
+        assert!(idx
+            .search_chunks_including("紫罗兰密钥轮换暗号", 10, true)
+            .unwrap()
+            .iter()
+            .all(|h| h.file_id == "qb-normal"));
+        assert!(idx
+            .search_chunks_as_of("紫罗兰密钥轮换暗号", 10, "2026-12-31T00:00:00Z")
+            .unwrap()
+            .iter()
+            .all(|h| h.file_id == "qb-normal"));
+        let full = idx
+            .search_chunks_full("紫罗兰密钥轮换暗号", 10, &SearchOptions::default())
+            .unwrap();
+        assert_eq!(full.hits.len(), 1);
+        assert!(full.filtered_never_inject >= 1, "{full:?}");
+
+        // kind / status / explain 过滤在 limit 前生效
+        let script = Entry {
+            rel_path: ".quillbox/scripts/rotate.py".into(),
+            title: "轮换脚本".into(),
+            size: 50,
+            meta: Meta {
+                id: "qb-script".into(),
+                kind: Kind::Script,
+                status: Status::Draft,
+                created: "2026-01-01T00:00:00Z".into(),
+                updated: "2026-01-01T00:00:00Z".into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        idx.upsert(&script, "紫罗兰密钥轮换暗号 脚本实现").unwrap();
+        let by_kind = idx
+            .search_chunks_full(
+                "紫罗兰密钥轮换暗号",
+                5,
+                &SearchOptions {
+                    kind: Some("script".into()),
+                    explain: true,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert!(!by_kind.hits.is_empty());
+        assert!(by_kind.hits.iter().all(|h| h.kind == "script"));
+        assert!(by_kind.hits.iter().all(|h| h.explain.is_some()));
+        assert!(!by_kind.hits[0]
+            .explain
+            .as_ref()
+            .unwrap()
+            .confidence_tier
+            .is_empty());
+
+        let by_status = idx
+            .search_chunks_full(
+                "紫罗兰密钥轮换暗号",
+                5,
+                &SearchOptions {
+                    status: Some("active".into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert!(!by_status.hits.is_empty());
+        assert!(by_status.hits.iter().all(|h| h.status == "active"));
+    }
+
+    #[test]
+    fn stale_source_quarantine_and_abstain_notes_are_honest() {
+        let (root, p) = project("freshness");
+        std::fs::write(root.join("upstream.txt"), "上游版本一").unwrap();
+        let idx = p.index().unwrap();
+
+        let s = Entry {
+            rel_path: ".quillbox/docs/stale-doc.md".into(),
+            title: "配额冻结开关".into(),
+            size: 60,
+            meta: Meta {
+                id: "qb-stale".into(),
+                status: Status::Active,
+                source_path: "upstream.txt".into(),
+                source_hash: "0000000000000000000000000000000000000000000000000000000000000000".into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        idx.upsert(&s, "# 配额冻结开关\n\n配额冻结开关必须在低峰期打开并记录审计日志。\n")
+            .unwrap();
+
+        let out = idx
+            .search_chunks_full("配额冻结开关", 5, &SearchOptions::default())
+            .unwrap();
+        assert_eq!(out.hits.first().map(|h| h.file_id.as_str()), Some("qb-stale"));
+        assert!(out.hits[0].stale_source, "源哈希不一致应标 stale_source: {out:?}");
+        assert!(!out.hits[0].source_note.is_empty());
+        assert_ne!(out.confidence.tier, "high", "stale top1 不得给 high 置信");
+        assert!(out.confidence.reasons.iter().any(|r| r.contains("stale_source")));
+        assert!(!out.note.is_empty());
+        assert!(out.timing.t_total_us >= out.timing.t_rank_us);
+        assert!(!out.tried_queries.is_empty());
+
+        let ex = idx.search_chunks_explained("配额冻结开关", 5).unwrap();
+        assert!(ex[0].explain.as_ref().unwrap().coverage > 0.5);
+        assert!(!ex[0].explain.as_ref().unwrap().confidence_tier.is_empty());
+
+        // 隔离区来源标 untrusted 且 high 封顶 medium，可用 include_quarantine=false 排除
+        let q = Entry {
+            rel_path: ".quillbox/docs/quarantine.md".into(),
+            title: "外部摘录".into(),
+            size: 50,
+            meta: Meta {
+                id: "qb-quar".into(),
+                status: Status::Active,
+                quarantine: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        idx.upsert(&q, "翡翠熔断阈值 是 翡翠熔断阈值 外部摘录中唯一提到的规则。")
+            .unwrap();
+        let qo = idx
+            .search_chunks_full("翡翠熔断阈值", 5, &SearchOptions::default())
+            .unwrap();
+        assert_eq!(qo.hits.first().map(|h| h.file_id.as_str()), Some("qb-quar"));
+        assert!(qo.hits[0].untrusted);
+        assert_ne!(qo.confidence.tier, "high");
+        assert!(qo.confidence.reasons.iter().any(|r| r.contains("隔离区")));
+
+        let qo_excl = idx
+            .search_chunks_full(
+                "翡翠熔断阈值",
+                5,
+                &SearchOptions {
+                    include_quarantine: false,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert!(qo_excl.hits.iter().all(|h| h.file_id != "qb-quar"));
+
+        // 空白查询 → 无候选 → abstain=true 且 note 必含不编造建议
+        let empty_q = idx
+            .search_chunks_full("   ", 5, &SearchOptions::default())
+            .unwrap();
+        assert!(empty_q.hits.is_empty() && empty_q.abstain);
+        assert!(empty_q.confidence.low && empty_q.confidence.tier == "low");
+        assert!(empty_q.note.contains("不要编造"));
+
+        // SearchOptions Default 契约
+        let def = SearchOptions::default();
+        assert!(def.include_quarantine && def.with_context_route && def.with_ppr);
+        assert!(!def.include_superseded && !def.explain);
+        assert!(def.kind.is_none() && def.status.is_none() && def.as_of.is_none());
+
+        // 标识符提取单元断言
+        let ids = query_identifier_tokens("ERR_4091 与 src/main.rs 以及 \"回滚步骤\"");
+        assert!(ids.contains(&"err_4091".to_string()), "{ids:?}");
+        assert!(ids.contains(&"src/main.rs".to_string()), "{ids:?}");
+        assert!(ids.contains(&"回滚步骤".to_string()), "{ids:?}");
     }
 }

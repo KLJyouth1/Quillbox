@@ -10,6 +10,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 quillbox-core = { path = "../crates/quillbox-core" }
+quillbox-mcp = { path = "../crates/quillbox-mcp" }
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-global-shortcut = "2"

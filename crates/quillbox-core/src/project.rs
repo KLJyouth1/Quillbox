@@ -127,6 +127,7 @@ impl Project {
             tags: Vec::new(),
             origin: String::new(),
             supersedes: String::new(),
+            ..Default::default()
         }
     }
 
@@ -228,6 +229,7 @@ impl Project {
                 tags: Vec::new(),
                 origin: String::new(),
                 supersedes: String::new(),
+                ..Default::default()
             };
 
             let (mut meta, mut changed) =

@@ -57,13 +57,13 @@ pub fn export(p: &Project, idx: &Index, opts: &ExportOptions, out: &Path) -> Res
                     return false;
                 }
             }
-            if !opts.all {
-                if matches!(
+            if !opts.all
+                && matches!(
                     e.meta.status,
                     Status::Archived | Status::Superseded | Status::Stale | Status::Trashed
-                ) {
-                    return false;
-                }
+                )
+            {
+                return false;
             }
             true
         })
@@ -228,13 +228,29 @@ pub struct ImportReport {
     pub dry_run: bool,
 }
 
-/// 从 `.qbpkg` 导入到项目的受管目录。
+/// 从 `.qbpkg` 导入到项目的受管目录（默认按外部未审来源处理）。
 ///
-/// - 只接受 `files/.quillbox/{docs,scripts,cards,archive}/...`：拒绝 `..`、绝对路径与其它位置；
+/// 只接受 `files/.quillbox/{docs,scripts,cards,archive}/...`：拒绝 `..`、绝对路径与其它位置。
+/// 新写入与被覆盖的文件默认打上 `quarantine=true`、`provenance="external"`（外部隔离区）；
+/// 外部覆盖也会把原有本地文档重新标为外部隔离，防止外部内容静默覆盖人类可信文档而不留标记。
+pub fn import(p: &Project, bundle_path: &Path, overwrite: bool, dry_run: bool) -> Result<ImportReport> {
+    import_with_options(p, bundle_path, overwrite, dry_run, false)
+}
+
+/// 从 `.qbpkg` 导入，可显式指定是否直接放行外部内容（`release_external=true`）。
+///
 /// - 同名且字节相同 → 跳过；同名不同内容 → 默认跳过，`overwrite=true` 才覆盖（保留目标侧原 id）；
 /// - 导入文件的 id 若已被本项目其它文件占用 → 换发新 id；
-/// - 真正写入后末尾执行一次 `sync`（重建索引、分块、引用边与 supersede）。
-pub fn import(p: &Project, bundle_path: &Path, overwrite: bool, dry_run: bool) -> Result<ImportReport> {
+/// - `dry_run=true` 只预演，不写任何文件、不触发 `sync`；
+/// - `release_external=false`（默认）时新导入与覆盖的文件均写 `quarantine=true, provenance="external"`；
+///   之后只能由人类核对后（如 `meta_io::human_verify_source` + `update_meta`）解除隔离。
+pub fn import_with_options(
+    p: &Project,
+    bundle_path: &Path,
+    overwrite: bool,
+    dry_run: bool,
+    release_external: bool,
+) -> Result<ImportReport> {
     let bytes = fs::read(bundle_path)?;
     let entries = read_zip(&bytes)?;
 
@@ -301,7 +317,8 @@ pub fn import(p: &Project, bundle_path: &Path, overwrite: bool, dry_run: bool) -
         }
         fs::write(&target, data)?;
 
-        // 身份归一：覆盖时沿用目标侧原 id；id 与其它文件撞车时换发新 id
+        // 身份归一：覆盖时沿用目标侧原 id；id 与其它文件撞车时换发新 id；
+        // 外部内容默认进入隔离区（quarantine + provenance=external），除非显式 release_external。
         if let Ok(loaded) = crate::meta_io::load(&target) {
             let mut meta = loaded.meta;
             let mut fix = false;
@@ -318,7 +335,13 @@ pub fn import(p: &Project, bundle_path: &Path, overwrite: bool, dry_run: bool) -
                     }
                 }
             }
+            if !release_external && (!meta.quarantine || meta.provenance != "external") {
+                meta.quarantine = true;
+                meta.provenance = "external".to_string();
+                fix = true;
+            }
             if fix {
+                meta.hash = crate::meta_io::content_hash(&loaded.body);
                 crate::meta_io::save(&target, &meta, &loaded.body)?;
             }
         }
@@ -360,7 +383,7 @@ fn read_zip(bytes: &[u8]) -> Result<Vec<(String, Vec<u8>)>> {
     let mut out: Vec<(String, Vec<u8>)> = Vec::new();
     let mut pos = 0usize;
     while pos + 30 <= bytes.len() {
-        if &bytes[pos..pos + 4] != [0x50, 0x4b, 0x03, 0x04] {
+        if bytes[pos..pos + 4] != [0x50, 0x4b, 0x03, 0x04] {
             break;
         }
         let flags = u16::from_le_bytes([bytes[pos + 6], bytes[pos + 7]]);
@@ -669,8 +692,13 @@ mod tests {
         assert_eq!(rep.skipped.len(), 2, "{:?}", rep.skipped);
         assert!(rep.skipped.iter().any(|(r, w)| r == ".quillbox/docs/方案.md" && w.contains("overwrite")));
         let rep = import(&dp, &out2, true, false).unwrap();
-        assert_eq!(rep.overwritten, vec![".quillbox/docs/方案.md".to_string()]);
-        assert_eq!(rep.skipped.len(), 1);
+        // 首次导入已写入本地隔离标记（qb_quarantine / qb_provenance），字节与包内原件不同，
+        // 因此 overwrite=true 下 方案.md 必被覆盖，结论.md 要么因字节一致跳过、要么随 overwrite 一并重写。
+        assert!(
+            rep.overwritten.contains(&".quillbox/docs/方案.md".to_string()),
+            "overwrite=true 应覆盖改过的方案.md: {rep:?}"
+        );
+        assert_eq!(rep.overwritten.len() + rep.skipped.len(), 2, "{rep:?}");
         let didx = dp.index().unwrap();
         assert_eq!(
             didx.by_path(".quillbox/docs/方案.md").unwrap().unwrap().meta.id,
@@ -678,6 +706,79 @@ mod tests {
             "覆盖时应保留目标侧原 id"
         );
         assert!(fs::read_to_string(droot.join(".quillbox/docs/方案.md")).unwrap().contains("改过的内容"));
+        // 覆盖写入的外部内容同样进入隔离区且 provenance=external
+        for rel in [".quillbox/docs/方案.md", ".quillbox/cards/结论.md"] {
+            let lm = crate::meta_io::load(&droot.join(rel)).unwrap().meta;
+            assert!(lm.quarantine && lm.untrusted(), "{rel} 应在隔离区: {lm:?}");
+            assert_eq!(lm.provenance, "external");
+        }
+    }
+
+    #[test]
+    fn import_quarantine_roundtrip_and_human_release() {
+        let (sroot, sp) = temp_project("q-src");
+        fs::write(
+            sroot.join(".quillbox/docs/外部文章.md"),
+            "# 外部文章\n\n外部导入正文。\n",
+        )
+        .unwrap();
+        fs::write(sroot.join(".quillbox/scripts/fetch.py"), "print('fetch')\n").unwrap();
+        sp.sync().unwrap();
+        // 给脚本设置 never_inject=true，验证导入打隔离标记不会清掉 never_inject
+        let script_abs = sroot.join(".quillbox/scripts/fetch.py");
+        let mut sm = crate::meta_io::load(&script_abs).unwrap().meta;
+        sm.never_inject = true;
+        crate::meta_io::update_meta(&script_abs, &sm).unwrap();
+        sp.sync().unwrap();
+        let sidx = sp.index().unwrap();
+        let out = sroot.join("out/q.qbpkg");
+        export(&sp, &sidx, &ExportOptions::default(), &out).unwrap();
+
+        // dry_run 不写任何文件
+        let (droot, dp) = temp_project("q-dst");
+        let dry = import(&dp, &out, false, true).unwrap();
+        assert!(dry.dry_run && dry.imported.len() == 2);
+        assert!(!droot.join(".quillbox/docs/外部文章.md").exists());
+        assert!(!droot.join(".quillbox/scripts/fetch.py").exists());
+
+        // 默认 import：frontmatter 与注释 JSON 两种风格都落盘 quarantine=true / provenance=external
+        let rep = import(&dp, &out, false, false).unwrap();
+        assert_eq!(rep.imported.len(), 2);
+        let doc_path = droot.join(".quillbox/docs/外部文章.md");
+        let py_path = droot.join(".quillbox/scripts/fetch.py");
+        let dm = crate::meta_io::load(&doc_path).unwrap().meta;
+        assert!(dm.quarantine && dm.untrusted());
+        assert_eq!(dm.provenance, "external");
+        let pm = crate::meta_io::load(&py_path).unwrap().meta;
+        assert!(pm.quarantine && pm.untrusted());
+        assert_eq!(pm.provenance, "external");
+        assert!(pm.never_inject, "never_inject 必须保留");
+        // sync 后索引中的 meta 同样带隔离标记
+        let didx = dp.index().unwrap();
+        assert!(didx.by_path(".quillbox/docs/外部文章.md").unwrap().unwrap().meta.quarantine);
+
+        // 人类核对后解除隔离（human_verify_source + update_meta），provenance 可更新为 human
+        let mut rel_meta = dm.clone();
+        rel_meta.updated = "2026-01-01T00:00:00Z".to_string();
+        crate::meta_io::human_verify_source(&dp.root, &mut rel_meta, true, true);
+        assert!(!rel_meta.verified_at.is_empty());
+        assert_ne!(rel_meta.updated, "2026-01-01T00:00:00Z", "extend_ttl_from_now 刷新 updated");
+        rel_meta.provenance = "human".to_string();
+        crate::meta_io::update_meta(&doc_path, &rel_meta).unwrap();
+        let loaded_after = crate::meta_io::load(&doc_path).unwrap();
+        let after = &loaded_after.meta;
+        assert!(!after.quarantine && !after.untrusted());
+        assert_eq!(after.provenance, "human");
+        assert_eq!(after.hash, crate::meta_io::content_hash(&loaded_after.body));
+
+        // release_external=true 时不打隔离标记
+        let (_droot2, dp2) = temp_project("q-dst-release");
+        let rep2 = import_with_options(&dp2, &out, false, false, true).unwrap();
+        assert_eq!(rep2.imported.len(), 2);
+        let m2 = crate::meta_io::load(&dp2.root.join(".quillbox/docs/外部文章.md"))
+            .unwrap()
+            .meta;
+        assert!(!m2.quarantine, "release_external=true 不应隔离");
     }
 
     #[test]

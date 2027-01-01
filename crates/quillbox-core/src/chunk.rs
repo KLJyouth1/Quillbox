@@ -41,18 +41,61 @@ pub fn split(rel_path: &str, body: &str) -> Vec<Chunk> {
     chunks
 }
 
-/// 非 Markdown 文本：整篇按行贪心切块，无标题路径。
+/// 非 Markdown 文本：整篇按行贪心切块，无标题路径（防御性剥离开头 YAML frontmatter）。
 pub fn split_plain(body: &str) -> Vec<Chunk> {
-    let lines: Vec<(usize, &str)> = body
+    let (content, offset) = strip_frontmatter_lines(body);
+    let lines: Vec<(usize, &str)> = content
         .lines()
         .enumerate()
-        .map(|(i, l)| (i + 1, l))
+        .map(|(i, l)| (offset + i + 1, l))
         .collect();
     split_lines_into_chunks(&lines, "")
 }
 
-/// Markdown：按 ATX 标题切节。
+/// 判断块文本是否含有非标题的正文内容（非空、不以 `#` 开头、非 `---`/`...` 围栏行）。
+/// 纯标题块返回 false，供上下文编译跳过或降级，避免标题独占整条片段预算。
+pub fn has_body_content(text: &str) -> bool {
+    text.lines().any(|line| {
+        let t = line.trim();
+        !t.is_empty() && !t.starts_with('#') && t != "---" && t != "..."
+    })
+}
+
+/// 提取块文本里的非标题正文行（去掉 ATX 标题行、空行与 `---`/`...` 分隔行）。
+pub fn non_heading_body(text: &str) -> String {
+    let mut out: Vec<&str> = Vec::new();
+    for line in text.lines() {
+        let t = line.trim();
+        if !t.is_empty() && !t.starts_with('#') && t != "---" && t != "..." {
+            out.push(line.trim_end());
+        }
+    }
+    out.join("\n")
+}
+
+/// 防御性剥离开头 YAML frontmatter，返回 (剩余正文切片, 跳过的行数)。
+/// 只有首行是 `---`、存在闭合 `---`/`...` 且解析出至少一个 `key: value` 字段时才剥离，
+/// 避免把 Markdown 主题分隔线（`---` 包普通文字）误吞；跳过的行数保证行号仍相对输入串 1-based 精确。
+fn strip_frontmatter_lines(text: &str) -> (&str, usize) {
+    let (fm, body_rest) = crate::frontmatter::Frontmatter::parse(text);
+    if fm.fields.is_empty() || body_rest.len() >= text.len() {
+        return (text, 0);
+    }
+    // body_rest 是剥离 BOM 后 input 的字节子串拷贝：用长度差在原 input 上重新切片，保证返回借用生命周期属于 text
+    let skipped_bytes = text.len().saturating_sub(body_rest.len());
+    let Some(rest) = text.get(skipped_bytes..) else {
+        return (text, 0);
+    };
+    let skipped_lines = text
+        .get(..skipped_bytes)
+        .map(|s| s.lines().count())
+        .unwrap_or(0);
+    (rest, skipped_lines)
+}
+
+/// Markdown：按 ATX 标题切节（先剥离开头 frontmatter，行号保持输入文件的 1-based 原行号）。
 pub fn split_markdown(body: &str) -> Vec<Chunk> {
+    let (body, lineno_offset) = strip_frontmatter_lines(body);
     let mut chunks: Vec<Chunk> = Vec::new();
     let mut stack: Vec<(usize, String)> = Vec::new();
     let mut path = String::new();
@@ -60,7 +103,7 @@ pub fn split_markdown(body: &str) -> Vec<Chunk> {
     let mut fence: Option<&'static str> = None;
 
     for (i, line) in body.lines().enumerate() {
-        let lineno = i + 1;
+        let lineno = lineno_offset + i + 1;
         let trimmed = line.trim_start();
 
         if let Some(f) = fence {
@@ -294,5 +337,53 @@ mod tests {
     fn blank_document_yields_no_chunks() {
         assert!(split("docs/empty.md", "").is_empty());
         assert!(split("docs/ws.md", "   \n\n\t\n").is_empty());
+    }
+
+    #[test]
+    fn leading_frontmatter_is_stripped_and_lines_stay_exact() {
+        let md = "---\nqb_id: abc-1\ntitle: 回滚手册\nqb_tags: [回滚, db]\n---\n## 注意事项\n\n它必须在低峰期执行。\n";
+        let chunks = split_markdown(md);
+        assert_eq!(chunks.len(), 1, "{chunks:?}");
+        assert_eq!(chunks[0].heading_path, "注意事项");
+        assert_eq!((chunks[0].line_start, chunks[0].line_end), (6, 8));
+        assert!(chunks[0].text.contains("它必须在低峰期执行"));
+        assert!(!chunks[0].text.contains("qb_id"), "不得混入 frontmatter: {}", chunks[0].text);
+        assert!(!chunks[0].text.contains("qb_tags"));
+
+        // CRLF 与 UTF-8 BOM 下同样精确
+        let crlf = "\u{feff}---\r\nqb_kind: card\r\n---\r\n正文首行\r\n";
+        let c2 = split_markdown(crlf);
+        assert_eq!(c2.len(), 1);
+        assert_eq!((c2[0].line_start, c2[0].line_end), (4, 4));
+        assert_eq!(c2[0].text, "正文首行");
+
+        // .txt 走 split_plain 也剥离 frontmatter 并保留原行号
+        let txt = split("docs/a.txt", "---\ntitle: 日志\n---\n正文甲\n正文乙\n");
+        assert_eq!(txt.len(), 1);
+        assert_eq!((txt[0].line_start, txt[0].line_end), (4, 5));
+        assert_eq!(txt[0].text, "正文甲\n正文乙");
+    }
+
+    #[test]
+    fn thematic_breaks_without_fields_are_not_swallowed() {
+        let md = "---\n这里是一段普通引言，不含冒号键值\n---\n真正的结尾内容\n";
+        let chunks = split_markdown(md);
+        assert_eq!(chunks.len(), 1);
+        assert!(chunks[0].text.contains("普通引言"));
+        assert!(chunks[0].text.contains("真正的结尾内容"));
+        assert_eq!((chunks[0].line_start, chunks[0].line_end), (1, 4));
+
+        // 未闭合的 --- 也不吞内容
+        let open = "---\nkey: value\n没有闭合标记的正文\n";
+        let c2 = split_markdown(open);
+        assert_eq!(c2.len(), 1);
+        assert!(c2[0].text.contains("没有闭合标记的正文"));
+    }
+
+    #[test]
+    fn has_body_content_distinguishes_pure_headings() {
+        assert!(!has_body_content("# 标题\n\n## 子标题\n---\n..."));
+        assert!(has_body_content("## 标题\n\n一行正文。"));
+        assert_eq!(non_heading_body("# 标题\n\n第一行\n\n- 第二行\n"), "第一行\n- 第二行");
     }
 }

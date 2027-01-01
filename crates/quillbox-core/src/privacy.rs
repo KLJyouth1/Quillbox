@@ -4,9 +4,11 @@
 //! PEM 私钥、常见 token 前缀、Bearer、凭据赋值、URL 内凭据。
 //! Quillbox 这里只做**检测告警**（供 lint 使用），不改写正文。
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+use crate::error::{Error, Result};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SecretHit {
     /// 1-based 行号（正文相对）
     pub line: usize,
@@ -131,6 +133,28 @@ fn is_placeholder(v: &str) -> bool {
         || low.chars().all(|c| c == '*' || c == 'x' || c == 'X' || c == '.')
 }
 
+fn is_cjk_or_cjk_punct(c: char) -> bool {
+    matches!(
+        c as u32,
+        0x3000..=0x303F | 0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xFF00..=0xFFEF
+    )
+}
+
+/// 赋值右侧是否像真实凭据值，而不是中文治理散文（如 `token: 预算上限配置说明`）。
+fn looks_like_secret_value(val: &str) -> bool {
+    if val.chars().count() < 8 || is_placeholder(val) {
+        return false;
+    }
+    // 纯中文短语（不含任何 ASCII 字母数字）是说明文字的概率远高于口令；
+    // 真实口令若含汉字，通常也会混有数字或字母。
+    let has_cjk = val.chars().any(is_cjk_or_cjk_punct);
+    let has_ascii_alnum = val.chars().any(|c| c.is_ascii_alphanumeric());
+    if has_cjk && !has_ascii_alnum {
+        return false;
+    }
+    true
+}
+
 fn find_credential_assignment(line: &str) -> bool {
     let lower = line.to_ascii_lowercase();
     for key in CRED_KEYS {
@@ -146,7 +170,7 @@ fn find_credential_assignment(line: &str) -> bool {
                     .chars()
                     .take_while(|c| !c.is_whitespace() && *c != '"' && *c != '\'' && *c != ',' && *c != ')')
                     .collect();
-                if val.chars().count() >= 8 && !is_placeholder(&val) {
+                if looks_like_secret_value(&val) {
                     return true;
                 }
             }
@@ -154,6 +178,107 @@ fn find_credential_assignment(line: &str) -> bool {
         }
     }
     false
+}
+
+/// 入库前凭据门禁结果。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SecretGate {
+    /// 是否允许写入（只有 `allowed == true` 时 `body_to_write` 才可落盘）。
+    pub allowed: bool,
+    /// `allow` | `block` | `redacted`
+    pub action: String,
+    /// 原始正文命中的凭据摘要（行号 + 类型，不含凭据原文）。
+    pub hits: Vec<SecretHit>,
+    /// 面向人的中文结论与处置建议。
+    pub message: String,
+}
+
+/// 入库前密钥硬门禁。返回 `(门禁结果, 允许写入的正文)`。
+///
+/// 安全不变量：
+/// - 拦截时 `body_to_write` 恒为空串，绝不把未脱敏原文交给调用方写入；
+/// - `redact=true` 但无凭据命中时原样返回 `body`（不连带改写正文里的 PII）；
+/// - `allow_human_confirmed` 只能由人类 CLI/GUI 显式确认后置 true，MCP 默认必须传 false。
+pub fn gate_secrets(
+    body: &str,
+    redact: bool,
+    allow_human_confirmed: bool,
+) -> Result<(SecretGate, String)> {
+    let hits = scan_secrets(body);
+    if hits.is_empty() {
+        return Ok((
+            SecretGate {
+                allowed: true,
+                action: "allow".to_string(),
+                hits,
+                message: "未发现疑似凭据".to_string(),
+            },
+            body.to_string(),
+        ));
+    }
+
+    if redact {
+        // `redact` 内部已迭代到不动点（含 PII），外层再复核 scan_secrets 最多 4 趟，fail-closed。
+        let mut cur = body.to_string();
+        let mut clean = false;
+        for _ in 0..4 {
+            cur = crate::privacy::redact(&cur).map_err(Error::Invalid)?;
+            if scan_secrets(&cur).is_empty() {
+                clean = true;
+                break;
+            }
+        }
+        if !clean {
+            return Ok((
+                SecretGate {
+                    allowed: false,
+                    action: "block".to_string(),
+                    hits,
+                    message: "入库前密钥拦截：多次脱敏后仍残留疑似凭据（fail-closed）。文件未写入，请手动删除或替换为占位符后重试。".to_string(),
+                },
+                String::new(),
+            ));
+        }
+        let n = hits.len();
+        return Ok((
+            SecretGate {
+                allowed: true,
+                action: "redacted".to_string(),
+                hits,
+                message: format!("已脱敏 {n} 处疑似凭据后入库"),
+            },
+            cur,
+        ));
+    }
+
+    if allow_human_confirmed {
+        return Ok((
+            SecretGate {
+                allowed: true,
+                action: "allow".to_string(),
+                hits,
+                message: "人类显式确认保留凭据原文，请确认未同步到公共仓库".to_string(),
+            },
+            body.to_string(),
+        ));
+    }
+
+    let detail = hits
+        .iter()
+        .map(|h| format!("第 {} 行命中 {}", h.line, h.kind))
+        .collect::<Vec<_>>()
+        .join("、");
+    Ok((
+        SecretGate {
+            allowed: false,
+            action: "block".to_string(),
+            hits,
+            message: format!(
+                "入库前密钥拦截：{detail}。文件未写入。请删除/替换为占位符（如 <API_KEY>）或设 redact=true 脱敏后重试；本地存储不等于推理隐私。"
+            ),
+        },
+        String::new(),
+    ))
 }
 
 fn has_url_credentials(line: &str) -> bool {
@@ -417,7 +542,7 @@ fn redact_assignment(line: &str) -> Option<String> {
                     .map(|c| c.len_utf8())
                     .sum::<usize>();
                 let val = &line[inner_start..inner_start + n];
-                if val.chars().count() >= 8 && !is_placeholder(val) {
+                if looks_like_secret_value(val) {
                     return Some(replace_spans(
                         line,
                         &[(inner_start, inner_start + n)],
@@ -593,5 +718,64 @@ MASKED_KEY=****************
         assert_eq!(redact(text).unwrap(), text);
         // 1.2.3.4.5 不是 IPv4
         assert!(scan_pii("版本 1.2.3.4.5 与日期 2026-12-29").is_empty());
+    }
+
+    #[test]
+    fn gate_blocks_real_secrets_and_never_returns_them() {
+        let text = "# 配置记录\n\n第一行干净\napi = sk-abcdefghijklmnop1234567890\nDB_PASSWORD=realpass123\ngh = ghp_abcdefghijklmnopqrstuvwxyz0123456789\n";
+        let (gate, out) = gate_secrets(text, false, false).unwrap();
+        assert!(!gate.allowed);
+        assert_eq!(gate.action, "block");
+        assert!(out.is_empty(), "拦截时绝不返回可写入的原文");
+        assert_eq!(gate.hits.len(), 3, "{:?}", gate.hits);
+        assert!(gate.message.contains("第 4 行命中 openai-style-key"), "{}", gate.message);
+        assert!(gate.message.contains("credential-assignment"), "{}", gate.message);
+        assert!(gate.message.contains("redact=true"), "{}", gate.message);
+
+        // 人类显式确认才可保留原文
+        let (ok_gate, ok_body) = gate_secrets(text, false, true).unwrap();
+        assert!(ok_gate.allowed);
+        assert_eq!(ok_gate.action, "allow");
+        assert_eq!(ok_body, text);
+        assert!(ok_gate.message.contains("人类显式确认"));
+    }
+
+    #[test]
+    fn gate_redacts_to_clean_text_and_skips_pii_when_no_secret() {
+        let text = "# 部署手册\n\n- 步骤一：配置密钥\n- 步骤二：重启服务\n\nOPENAI_API_KEY=sk-proj-abcdefghijklmnopqrstuvwx1234\n";
+        let (gate, out) = gate_secrets(text, true, false).unwrap();
+        assert!(gate.allowed);
+        assert_eq!(gate.action, "redacted");
+        assert_eq!(gate.hits.len(), 1);
+        assert_eq!(gate.message, "已脱敏 1 处疑似凭据后入库");
+        assert!(scan_secrets(&out).is_empty(), "脱敏后必须零命中: {out}");
+        assert!(out.contains("# 部署手册") && out.contains("- 步骤二：重启服务"), "Markdown 结构须保留: {out}");
+        assert!(out.contains("[REDACTED]"));
+        assert!(!out.contains("sk-proj-"));
+
+        // 无凭据命中时不连带脱敏 PII，保持原文逐字不变
+        let pii_only = "联系人邮箱 alice@example.com，电话 13812345678。";
+        let (g2, b2) = gate_secrets(pii_only, true, false).unwrap();
+        assert!(g2.allowed && g2.action == "allow" && g2.hits.is_empty());
+        assert_eq!(b2, pii_only);
+        assert_eq!(g2.message, "未发现疑似凭据");
+    }
+
+    #[test]
+    fn governance_chinese_prose_does_not_false_positive() {
+        let text = "\
+token 预算：单条记忆不超过 1200 tokens
+规则中写明 token: 预算上限
+规则中写明 token: 预算上限配置说明与审批流程
+access_token 过期策略说明：令牌到期后由刷新流程处理
+password: 密码长度要求与复杂度规则说明
+token: 1200
+";
+        assert!(scan_secrets(text).is_empty(), "中文治理说明不应误报: {:?}", scan_secrets(text));
+        assert_eq!(scan_secrets("token = abcdef123456").len(), 1);
+        assert_eq!(scan_secrets("DB_PASSWORD=hunter2pass").len(), 1);
+        // 脱敏与扫描对同一规则一致
+        let red = redact("规则中写明 token: 预算上限配置说明与审批流程\n").unwrap();
+        assert!(red.contains("预算上限配置说明与审批流程"));
     }
 }

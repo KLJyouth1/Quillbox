@@ -1,0 +1,100 @@
+{"id":"ex-01","question":"quill-gateway 网关的管理面健康检查 admin 端口是多少？","gold_paths":["architecture/系统总览与边界.md"],"gold_substr":["18081"],"category":"extraction","expect_absent":false}
+{"id":"ex-02","question":"检索订单时用的 order_no 单号一共有多长（几个字符）？","gold_paths":["architecture/kelp-search-indexing.md"],"gold_substr":["12 个字符"],"category":"extraction","expect_absent":false}
+{"id":"ex-03","question":"请求缺少 X-Tenant-Id 请求头时，quill-gateway 会返回什么错误码？","gold_paths":["architecture/quill-gateway-routing.md"],"gold_substr":["ERR_GW_4001"],"category":"extraction","expect_absent":false}
+{"id":"ex-04","question":"网关触发令牌桶限流时返回的 HTTP 状态码和业务错误码分别是什么？","gold_paths":["architecture/quill-gateway-routing.md"],"gold_substr":["ERR_RATE_4290"],"category":"extraction","expect_absent":false}
+{"id":"ex-05","question":"往 atoll-mq 投递消息时，一条报文的体积顶格不能超过多大？","gold_paths":["architecture/atoll-mq-topics.md"],"gold_substr":["1 MB"],"category":"extraction","expect_absent":false}
+{"id":"ex-06","question":"nebula-cache 集群在一致性哈希路由中固定划分为多少个分片？","gold_paths":["architecture/nebula-cache-architecture.md"],"gold_substr":["64 个分片"],"category":"extraction","expect_absent":false}
+{"id":"ex-07","question":"nebula-cache 防击穿用的 single-flight 合并锁等待超时是多少毫秒？","gold_paths":["architecture/nebula-cache-architecture.md"],"gold_substr":["3000 ms"],"category":"extraction","expect_absent":false}
+{"id":"ex-08","question":"跨地域灾难发生时，平台最多能接受业务数据回退到多久之前的状态（恢复点目标 RPO）？","gold_paths":["architecture/系统总览与边界.md"],"gold_substr":["为 5 分钟"],"category":"extraction","expect_absent":false}
+{"id":"ex-09","question":"支付回调里的金额跟订单实际应付金额对不上时，接口会报什么错误码？","gold_paths":["api/payment-callback.md"],"gold_substr":["ERR_PAY_4092"],"category":"extraction","expect_absent":false}
+{"id":"ex-10","question":"tide-pay 主动调用上游支付渠道发生网关超时（HTTP 504）对应哪个错误码？","gold_paths":["api/error-code-catalog.md"],"gold_substr":["ERR_PAY_5027"],"category":"extraction","expect_absent":false}
+{"id":"ex-11","question":"用户放着没操作过一会儿调接口突然提示凭证过期，返回的 ERR_AUTH_ 开头错误码是哪个？","gold_paths":["api/auth-token-lifecycle.md"],"gold_substr":["ERR_AUTH_1103"],"category":"extraction","expect_absent":false}
+{"id":"ex-12","question":"客户端的刷新令牌 refresh_token 本身有效期是多少天？","gold_paths":["api/auth-token-lifecycle.md"],"gold_substr":["7 天"],"category":"extraction","expect_absent":false}
+{"id":"ex-13","question":"调用创建订单接口时，单次购买数量 quantity 最多允许买多少件？","gold_paths":["api/order-create-api.md"],"gold_substr":["99 件"],"category":"extraction","expect_absent":false}
+{"id":"ex-14","question":"退款接口中表示「重复扣款」的退款原因枚举字符串是什么？","gold_paths":["api/refund-api.md"],"gold_substr":["DUPLICATE_PAY"],"category":"extraction","expect_absent":false}
+{"id":"ex-15","question":"买家投诉收到的商品有破损质量问题要退钱，退款原因代码应该填哪个？","gold_paths":["api/refund-api.md"],"gold_substr":["QUALITY_ISSUE"],"category":"extraction","expect_absent":false}
+{"id":"ex-16","question":"kelp-search 单次 bulk 批量写入请求最多允许多少条文档？","gold_paths":["architecture/kelp-search-indexing.md"],"gold_substr":["500 条"],"category":"extraction","expect_absent":false}
+{"id":"ex-17","question":"把已完结的订单直接改回待支付状态会触发哪个订单状态机错误码？","gold_paths":["architecture/reef-order-state-machine.md"],"gold_substr":["ERR_ORD_2204"],"category":"extraction","expect_absent":false}
+{"id":"ex-18","question":"PostgreSQL 数据库服务端的 max_connections 参数上限被配置为多少？","gold_paths":["ops/数据库容量与备份基线.md"],"gold_substr":["2000"],"category":"extraction","expect_absent":false}
+{"id":"ex-19","question":"要做几周前的按时间点恢复，增量预写日志（WAL）归档一共给留多少天？","gold_paths":["ops/数据库容量与备份基线.md"],"gold_substr":["35 天"],"category":"extraction","expect_absent":false}
+{"id":"ex-20","question":"coral-auth 在 8 核 CPU 单实例压测下，令牌签发接口一秒钟能稳定处理多少个请求？","gold_paths":["ops/coral-auth-容量与压测基线.md"],"gold_substr":["3200 RPS"],"category":"extraction","expect_absent":false}
+{"id":"ex-21","question":"check_cache.py 脚本检查缓存指标时，默认最低命中率阈值是多少？","gold_paths":["scripts/check_cache.py"],"gold_substr":["0.85"],"category":"extraction","expect_absent":false}
+{"id":"ex-22","question":"排查支付报错时，哪个脚本能把日志里的支付错误码分类汇总？它的输出 JSON 里按错误码计数的字典键名叫什么？","gold_paths":["scripts/extract_pay_errors.py"],"gold_substr":["by_code"],"category":"extraction","expect_absent":false}
+{"id":"md-01","question":"支付渠道回调 tide-pay 时如果一直超时或返回 5xx，首次失败后最多额外重试几次、间隔分别多久？重试全部用尽后报文会进入哪个死信队列、并升级通知哪个值班角色？","gold_paths":["api/payment-callback.md","runbooks/支付补偿SOP.md","ops/值班与升级矩阵.md"],"gold_substr":[],"category":"multi_doc","expect_absent":false}
+{"id":"md-02","question":"现行商品详情缓存的基础 TTL 是多少秒？如果发生 ERR_CACHE_3301 熔断并开启调用方本地兜底缓存，兜底最长能开多久、连续观察指标满足什么条件才能解除熔断？","gold_paths":["decisions/缓存TTL决策-v2.md","runbooks/cache-breaker-recovery.md"],"gold_substr":[],"category":"multi_doc","expect_absent":false}
+{"id":"md-03","question":"reef-order 按现行决策卡单实例数据库最大连接数和最小空闲连接数是多少？PostgreSQL 服务端 max_connections 总上限是多少？如果 12 个实例同时跑满连接池会超过服务端总上限吗？","gold_paths":["decisions/数据库连接池决策-v2.md","ops/数据库容量与备份基线.md"],"gold_substr":[],"category":"multi_doc","expect_absent":false}
+{"id":"md-04","question":"用户创建订单时单次购买数量上限是多少件？下单后一直没支付多久订单会关闭？订单生成后的 order_no 编码前缀与总字符数规范是什么？","gold_paths":["api/order-create-api.md","architecture/reef-order-state-machine.md","architecture/kelp-search-indexing.md"],"gold_substr":[],"category":"multi_doc","expect_absent":false}
+{"id":"md-05","question":"请区分两个方向：按 2026-08-01 现行参数，tide-pay 主动调用支付渠道的整体读取超时是多少毫秒？反过来，支付渠道回调我方接口时，我方处理超过多少毫秒算回调超时？","gold_paths":["ops/payment-retry-timeout.md","api/payment-callback.md"],"gold_substr":[],"category":"multi_doc","expect_absent":false}
+{"id":"md-06","question":"外部客户端调用平台受保护接口时，必须带哪两个请求头（一个标识租户、一个携带访问令牌）？access_token 和 refresh_token 各自的有效期又是多久？","gold_paths":["architecture/quill-gateway-routing.md","api/auth-token-lifecycle.md"],"gold_substr":[],"category":"multi_doc","expect_absent":false}
+{"id":"md-07","question":"lagoon-billing 日终对账每天几点启动？如果当天批次产生了 60 笔差异单，这属于 P1 还是 P2 级差异、需要在多久内响应、处理时第一步先核对哪个字段？","gold_paths":["decisions/对账批次窗口决策.md","runbooks/recon-diff-handling.md"],"gold_substr":[],"category":"multi_doc","expect_absent":false}
+{"id":"md-08","question":"买家以商品质量瑕疵为由对一张已支付订单发起第 4 次部分退款，允许吗、会返回什么错误码？此时订单退款相关的状态机流转路径是什么？如果这笔退款金额是 8000 元，需要人工复核吗？","gold_paths":["api/refund-api.md","architecture/reef-order-state-machine.md"],"gold_substr":[],"category":"multi_doc","expect_absent":false}
+{"id":"md-09","question":"当前核心交易链路首批灰度放量的流量比例和观察窗口是多少？观察期间核心下单 P99 延迟或 5xx 达到什么红线要立即回滚、由谁执行回滚？常规参数变更又必须安排在每周哪几天的几点窗口？","gold_paths":["decisions/灰度发布比例决策-v2.md","runbooks/bluegreen-rollback-sop.md","ops/变更窗口制度.md"],"gold_substr":[],"category":"multi_doc","expect_absent":false}
+{"id":"md-10","question":"平台里的入站支付回调和出站 Webhook 推送在超时判定、失败重试次数与间隔、重试用尽后的去向这三方面分别有什么不同？","gold_paths":["api/payment-callback.md","api/webhook-replay-guide.md"],"gold_substr":[],"category":"multi_doc","expect_absent":false}
+{"id":"md-11","question":"网关日志里同时出现 ERR_PAY_4091 和 ERR_PAY_5027：这两个错误码各自含义和 HTTP 状态码是什么？想用脚本从日志文件中快速统计各错误码出现次数和受影响订单数，应该用哪个脚本？","gold_paths":["api/error-code-catalog.md","scripts/extract_pay_errors.py"],"gold_substr":[],"category":"multi_doc","expect_absent":false}
+{"id":"md-12","question":"研发要把包含客户手机号的 L3 级排查明细共享给外部合作方，共享前手机号要怎么脱敏、跨团队审批有效期几天？另外如果有人把测试环境口令误写进了内部文档但没外网暴露，按安全事件分级属于哪一级、多久内上报和处置？","gold_paths":["governance/PII与外发脱敏规范.md","governance/安全事件分级与上报时限.md"],"gold_substr":[],"category":"multi_doc","expect_absent":false}
+{"id":"md-13","question":"一份 10 天前产出且未手动改过 TTL 的 report 复盘报告，和一份 8 天前产出的 log 日志，按默认 TTL 经过生命周期推进后各自是否已过期（stale）？若后来某张旧知识卡被新卡显式替代，旧卡正文会被改写或删除吗？","gold_paths":["governance/文档生命周期与TTL规范.md","decisions/决策演进时间线与替代关系.md"],"gold_substr":[],"category":"multi_doc","expect_absent":false}
+{"id":"md-14","question":"SRE 想把线上默认限流阈值直接下调 60%，这个操作触发双人复核红线吗？发布到生产要排在常规窗口的哪几天几点？下调生效后客户端超限时收到什么错误码？","gold_paths":["governance/变更审计与双人复核规范.md","ops/变更窗口制度.md","architecture/quill-gateway-routing.md"],"gold_substr":[],"category":"multi_doc","expect_absent":false}
+{"id":"md-15","question":"在 reef-order 当前单实例连接池上限约束下，生产允许的最大业务实例副本数是多少？数据库全量物理备份安排在每周什么时候跑、备份文件能保留多少天？","gold_paths":["decisions/数据库连接池决策-v2.md","ops/数据库容量与备份基线.md"],"gold_substr":[],"category":"multi_doc","expect_absent":false}
+{"id":"md-16","question":"监控显示 ERR_AUTH_1103 相比过去一小时基线暴涨了 12 倍，这是哪本应急手册里的典型信号、持续多久且错误率达到多少会触发自动熔断、网关本地公钥缓存降级最长能撑多久？如果是 ERR_AUTH_1109 又意味着什么？","gold_paths":["runbooks/auth-outage-runbook.md","api/auth-token-lifecycle.md"],"gold_substr":[],"category":"multi_doc","expect_absent":false}
+{"id":"md-17","question":"上线前想先确认本机 quill-gateway 业务与 admin 端口、nebula-cache 代理端口有没有在监听，再核对缓存导出指标命中率与 P99 延迟是否达标：库里有哪些现成脚本可用？nebula-cache 代理端口具体是多少？","gold_paths":["scripts/check_ports.ps1","scripts/check_cache.py","architecture/系统总览与边界.md"],"gold_substr":[],"category":"multi_doc","expect_absent":false}
+{"id":"md-18","question":"日终对账导出了列为 batch_id,order_no,expected_cents,actual_cents 的差异 CSV：用哪个脚本统计不一致行数与差额总分？如果差额合计折算是 15000 元（大于一万元门槛），属于哪级差异、多久内响应？","gold_paths":["scripts/recon_diff_summary.sh","runbooks/recon-diff-handling.md"],"gold_substr":[],"category":"multi_doc","expect_absent":false}
+{"id":"md-19","question":"每月最后一个工作日 18:00 到次月第 2 个工作日 18:00 是什么时期？这个时期里若日终对账异常必须紧急改参数，需要哪两个角色审批、事后多久内补复盘？日终对账平时几点运行？","gold_paths":["ops/变更窗口制度.md","decisions/对账批次窗口决策.md"],"gold_substr":[],"category":"multi_doc","expect_absent":false}
+{"id":"md-20","question":"tide-pay 往 atoll-mq 写事件消息时用什么 Protobuf 语法版本、为什么明确禁止 group 字段？这些业务事件在 broker 默认保留多少小时、单条最大多少体积？","gold_paths":["decisions/序列化协议选型.md","architecture/atoll-mq-topics.md"],"gold_substr":[],"category":"multi_doc","expect_absent":false}
+{"id":"tm-01","question":"在 2026 年 2 月 1 日至 3 月 14 日期间生效的支付外呼超时初版中，整体读取超时是多少毫秒？","gold_paths":["ops/payment-retry-timeout.md"],"gold_substr":["2500 ms"],"category":"temporal","expect_absent":false}
+{"id":"tm-02","question":"2026 年 3 月 15 日生效的三月版本规定，tide-pay 外呼支付渠道的连接超时是多少毫秒？","gold_paths":["ops/payment-retry-timeout.md"],"gold_substr":["500 ms"],"category":"temporal","expect_absent":false}
+{"id":"tm-03","question":"把时间倒回 2026 年 5 月 10 日，当时线上正在执行的支付渠道回调外呼整体读取超时是多少毫秒？","gold_paths":["ops/payment-retry-timeout.md"],"gold_substr":["1800 ms"],"category":"temporal","expect_absent":false}
+{"id":"tm-04","question":"2026 年 8 月 1 日之后，tide-pay 对扣款请求的自动重试策略改成了什么？单次业务请求最大尝试次数变为几次？","gold_paths":["ops/payment-retry-timeout.md"],"gold_substr":["最大尝试次数改为 1 次"],"category":"temporal","expect_absent":false}
+{"id":"tm-05","question":"支付渠道连接超时参数从初版、三月版到现行版按时间先后排列的演进序列是多少？","gold_paths":["ops/payment-retry-timeout.md"],"gold_substr":["800 → 500 → 600 ms"],"category":"temporal","expect_absent":false}
+{"id":"tm-06","question":"按 2026 年 2 月 10 日初版认证方案签发的访问令牌，原本的有效期是多少分钟？","gold_paths":["api/auth-token-lifecycle.md"],"gold_substr":["30 分钟"],"category":"temporal","expect_absent":false}
+{"id":"tm-07","question":"2026 年 4 月 2 日安全加固之后，客户端拿已作废的旧 refresh_token 重复刷新会触发什么错误码？","gold_paths":["api/auth-token-lifecycle.md"],"gold_substr":["ERR_AUTH_1109"],"category":"temporal","expect_absent":false}
+{"id":"tm-08","question":"2026 年 4 月 20 日（4 月 25 日调整前）创建的待支付订单，原本多久未支付会被自动取消？","gold_paths":["architecture/reef-order-state-machine.md"],"gold_substr":["15 分钟"],"category":"temporal","expect_absent":false}
+{"id":"tm-09","question":"在 2026 年 6 月 30 日规则放宽之前，单笔订单的部分退款次数旧上限是多少次？","gold_paths":["api/refund-api.md"],"gold_substr":["早期上限为 2 次"],"category":"temporal","expect_absent":false}
+{"id":"tm-10","question":"2026 年 7 月 9 日出站 Webhook 策略调整之前，投递失败后的旧版重试次数上限是多少次？","gold_paths":["api/webhook-replay-guide.md"],"gold_substr":["5 次"],"category":"temporal","expect_absent":false}
+{"id":"tm-11","question":"现行商品详情缓存 TTL 决策卡是从哪一天开始生效的？","gold_paths":["decisions/缓存TTL决策-v2.md"],"gold_substr":["2026-03-20"],"category":"temporal","expect_absent":false}
+{"id":"tm-12","question":"知识卡之间执行显式 supersedes 替代时，旧卡的正文内容和物理文件会发生什么变化？","gold_paths":["decisions/决策演进时间线与替代关系.md"],"gold_substr":["保持原样不改写"],"category":"temporal","expect_absent":false}
+{"id":"tm-13","question":"当前生效的 reef-order 数据库连接池决策卡编号（卡号）是什么，哪天生效？","gold_paths":["decisions/数据库连接池决策-v2.md"],"gold_substr":["card-db-pool-v2"],"category":"temporal","expect_absent":false}
+{"id":"tm-14","question":"灰度发布比例链的旧版卡片最初是哪一天生效的，又在哪一天被现行卡替代？","gold_paths":["decisions/决策演进时间线与替代关系.md"],"gold_substr":["2025-10-18"],"category":"temporal","expect_absent":false}
+{"id":"tm-15","question":"按现行出站 Webhook 规范，合作方通过投递查询接口最多能回看多少小时以内的历史投递记录？","gold_paths":["api/webhook-replay-guide.md"],"gold_substr":["24 小时"],"category":"temporal","expect_absent":false}
+{"id":"tm-16","question":"某生产事故被判定为 SEV-1 级安全事件后，规范要求最晚在多少分钟内完成凭据吊销？","gold_paths":["governance/安全事件分级与上报时限.md"],"gold_substr":["30 分钟"],"category":"temporal","expect_absent":false}
+{"id":"tm-17","question":"按照凭据治理规范，生产环境的 API 密钥每隔多少天必须强制轮换一次？","gold_paths":["governance/token预算与凭据治理规范.md"],"gold_substr":["90 天"],"category":"temporal","expect_absent":false}
+{"id":"tm-18","question":"运维值班每天固定的交接班时间点有哪些（按北京时间写出全部时间点）？","gold_paths":["ops/值班与升级矩阵.md"],"gold_substr":["08:00、16:00、24:00"],"category":"temporal","expect_absent":false}
+{"id":"ku-01","question":"商品详情热点缓存现在隔多久会过期？基础过期时间是多少秒？","gold_paths":["decisions/缓存TTL决策-v2.md"],"gold_substr":["90 秒"],"category":"knowledge_update","expect_absent":false}
+{"id":"ku-02","question":"现行规则下 sku-detail- 前缀缓存的随机抖动区间是多少（几秒到几秒）？","gold_paths":["decisions/缓存TTL决策-v2.md"],"gold_substr":["0 至 15 秒"],"category":"knowledge_update","expect_absent":false}
+{"id":"ku-03","question":"按现行商品详情缓存策略，一个键写入后实际过期时间的区间是多少秒？","gold_paths":["decisions/缓存TTL决策-v2.md"],"gold_substr":["90 秒至 105 秒"],"category":"knowledge_update","expect_absent":false}
+{"id":"ku-04","question":"现在替代了旧缓存决策的现行 TTL 知识卡编号（卡号）是什么？","gold_paths":["decisions/缓存TTL决策-v2.md"],"gold_substr":["card-cache-ttl-v2"],"category":"knowledge_update","expect_absent":false}
+{"id":"ku-05","question":"订单结算互斥锁键（order-lock- 前缀）是否适用现行 sku-detail- 缓存 TTL 决策？它的超时与续期由谁管理？","gold_paths":["decisions/缓存TTL决策-v2.md"],"gold_substr":["order-lock-"],"category":"knowledge_update","expect_absent":false}
+{"id":"ku-06","question":"reef-order 每个实例现在最多能同时借出多少条数据库连接（最大连接数上限）？","gold_paths":["decisions/数据库连接池决策-v2.md"],"gold_substr":["120"],"category":"knowledge_update","expect_absent":false}
+{"id":"ku-07","question":"reef-order 数据库连接池当前要求保底的最小空闲连接数是多少？","gold_paths":["decisions/数据库连接池决策-v2.md"],"gold_substr":["10"],"category":"knowledge_update","expect_absent":false}
+{"id":"ku-08","question":"现在应用线程从 reef-order 连接池借出连接时最长等待多少毫秒超时（连接获取超时）？","gold_paths":["decisions/数据库连接池决策-v2.md"],"gold_substr":["800 毫秒"],"category":"knowledge_update","expect_absent":false}
+{"id":"ku-09","question":"reef-order 现行数据库连接池配置卡是从哪天开始生效的？","gold_paths":["decisions/数据库连接池决策-v2.md"],"gold_substr":["2026-04-12"],"category":"knowledge_update","expect_absent":false}
+{"id":"ku-10","question":"核心业务现在第一次放量灰度时，按新规定首批切过去百分之多少的线上流量？","gold_paths":["decisions/灰度发布比例决策-v2.md"],"gold_substr":["20%"],"category":"knowledge_update","expect_absent":false}
+{"id":"ku-11","question":"现行灰度规定下，第一批流量切过去以后需要观察满多久才能继续扩大比例？","gold_paths":["decisions/灰度发布比例决策-v2.md"],"gold_substr":["30 分钟"],"category":"knowledge_update","expect_absent":false}
+{"id":"ku-12","question":"当前生效的灰度首批比例决策卡是哪一天开始执行的？","gold_paths":["decisions/灰度发布比例决策-v2.md"],"gold_substr":["2026-05-08"],"category":"knowledge_update","expect_absent":false}
+{"id":"ku-13","question":"普通小租户没有单独申请配额，现在默认每秒最多能过多少请求？","gold_paths":["architecture/quill-gateway-routing.md"],"gold_substr":["QPS 上限 600"],"category":"knowledge_update","expect_absent":false}
+{"id":"ku-14","question":"按 4 月安全加固之后的最新要求，登录后拿到的访问令牌 access_token 有效期是多少分钟？","gold_paths":["api/auth-token-lifecycle.md"],"gold_substr":["15 分钟"],"category":"knowledge_update","expect_absent":false}
+{"id":"ku-15","question":"lagoon-billing 的日终自动对账现在每天凌晨几点启动？","gold_paths":["decisions/对账批次窗口决策.md"],"gold_substr":["01:30"],"category":"knowledge_update","expect_absent":false}
+{"id":"ku-16","question":"平台给外部合作方推消息（出站 Webhook）失败时，最新规定一共重试几次、间隔多少秒？","gold_paths":["api/webhook-replay-guide.md"],"gold_substr":["10 秒、30 秒、90 秒"],"category":"knowledge_update","expect_absent":false}
+{"id":"ku-17","question":"tide-pay 现在主动调上游支付渠道如果迟迟不返回响应，整体最多等多少毫秒就算超时？","gold_paths":["ops/payment-retry-timeout.md"],"gold_substr":["2000 ms"],"category":"knowledge_update","expect_absent":false}
+{"id":"ku-18","question":"客户现在对同一张订单申请部分退款，单笔订单最多可以分几次部分退款？","gold_paths":["api/refund-api.md"],"gold_substr":["3 次部分退款"],"category":"knowledge_update","expect_absent":false}
+{"id":"ku-19","question":"下单后如果买家一直拖着不付款，现在的规则过多久订单会被系统自动关掉？","gold_paths":["architecture/reef-order-state-machine.md"],"gold_substr":["30 分钟"],"category":"knowledge_update","expect_absent":false}
+{"id":"ku-20","question":"现在蓝绿发布观察期内，核心下单接口 P99 延迟超过多少毫秒算触发回滚红线？","gold_paths":["runbooks/bluegreen-rollback-sop.md"],"gold_substr":["450 ms"],"category":"knowledge_update","expect_absent":false}
+{"id":"ab-01","question":"Kubernetes Ingress NGINX 的 canary 注解在 2027 版中的默认权重值是多少？","gold_paths":[],"gold_substr":[],"category":"abstention","expect_absent":true}
+{"id":"ab-02","question":"火星基地密闭舱的氧气循环保障 SLA 要求氧气浓度维持在什么百分比范围？","gold_paths":[],"gold_substr":[],"category":"abstention","expect_absent":true}
+{"id":"ab-03","question":"公司 2028 年全员股权激励方案中，期权分几年兑现完毕、每年兑现比例是多少？","gold_paths":[],"gold_substr":[],"category":"abstention","expect_absent":true}
+{"id":"ab-04","question":"量子加密 QKD 专线的年度报价和每公里光纤租赁费用是多少？","gold_paths":[],"gold_substr":[],"category":"abstention","expect_absent":true}
+{"id":"ab-05","question":"2027 年巴黎夏季奥运会开幕式无人机编队表演的曲目单有哪些曲目？","gold_paths":[],"gold_substr":[],"category":"abstention","expect_absent":true}
+{"id":"ab-06","question":"CRISPR-Cas9 基因编辑实验中脱靶率检测试剂的推荐保存温度是多少摄氏度？","gold_paths":[],"gold_substr":[],"category":"abstention","expect_absent":true}
+{"id":"ab-07","question":"家用意式咖啡机萃取双份浓缩时的预浸泡压力曲线应该怎么设置？","gold_paths":[],"gold_substr":[],"category":"abstention","expect_absent":true}
+{"id":"ab-08","question":"秦始皇兵马俑一号坑出土陶俑修复档案里跪射俑的档案编号规则是什么？","gold_paths":[],"gold_substr":[],"category":"abstention","expect_absent":true}
+{"id":"ab-09","question":"国际空间站俄罗斯舱段计划在什么时间正式退出运行？","gold_paths":[],"gold_substr":[],"category":"abstention","expect_absent":true}
+{"id":"ab-10","question":"远洋邮轮「北斗星号」2028 年环球航线途经哪些港口、每个港口停靠几天？","gold_paths":[],"gold_substr":[],"category":"abstention","expect_absent":true}
+{"id":"ab-11","question":"蜂窝夹层复合材料机翼蒙皮的疲劳寿命测试温度循环区间是多少摄氏度？","gold_paths":[],"gold_substr":[],"category":"abstention","expect_absent":true}
+{"id":"ab-12","question":"珠穆朗玛峰北坡 5 月份积雪深度的雪深雷达测量误差是多少厘米？","gold_paths":[],"gold_substr":[],"category":"abstention","expect_absent":true}
+{"id":"ab-13","question":"南极冰芯样品封存气泡中的甲烷浓度随采样深度的变化曲线是什么？","gold_paths":[],"gold_substr":[],"category":"abstention","expect_absent":true}
+{"id":"ab-14","question":"罗塞塔石碑上古埃及象形文字与希腊文对照段落的首句译文是什么？","gold_paths":[],"gold_substr":[],"category":"abstention","expect_absent":true}
+{"id":"ab-15","question":"2028 年东京马拉松精英男子组的平均配速和后半程掉速幅度是多少？","gold_paths":[],"gold_substr":[],"category":"abstention","expect_absent":true}
+{"id":"ab-16","question":"紧凑型核聚变装置第一壁材料中子辐照损伤剂量（dpa）年度上限是多少？","gold_paths":[],"gold_substr":[],"category":"abstention","expect_absent":true}
+{"id":"ab-17","question":"大英博物馆中国瓷器馆特展的成人门票价格和预约放票时间是几点？","gold_paths":[],"gold_substr":[],"category":"abstention","expect_absent":true}
+{"id":"ab-18","question":"深海载人潜水器钛合金耐压壳环焊缝的无损探伤验收标准是什么？","gold_paths":[],"gold_substr":[],"category":"abstention","expect_absent":true}
+{"id":"ab-19","question":"2028 年诺贝尔文学奖预测名单中各位作家的赔率分别是多少？","gold_paths":[],"gold_substr":[],"category":"abstention","expect_absent":true}
+{"id":"ab-20","question":"欧洲核子研究中心大型强子对撞机超导磁体在束流注入时的温升速率是多少？","gold_paths":[],"gold_substr":[],"category":"abstention","expect_absent":true}

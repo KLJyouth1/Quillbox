@@ -2965,6 +2965,7 @@ name = "quillbox"
 version = "0.1.0"
 dependencies = [
  "quillbox-core",
+ "quillbox-mcp",
  "serde",
  "serde_json",
  "tauri",
@@ -2980,6 +2981,7 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "quillbox-core",
+ "quillbox-mcp",
  "serde",
  "serde_json",
 ]

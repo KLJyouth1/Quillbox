@@ -1,0 +1,1236 @@
+{
+  "mcp_stdio": {
+    "readonly": {
+      "exit_code": 0,
+      "elapsed_s": 0.011,
+      "tool_count": 8,
+      "tool_names": [
+        "quillbox_status",
+        "quillbox_recall",
+        "quillbox_list",
+        "quillbox_read",
+        "quillbox_reuse",
+        "quillbox_handoff",
+        "quillbox_context",
+        "quillbox_lint"
+      ],
+      "stderr_diag": [
+        "quillbox-mcp 已启动（profile=readonly，8 工具），项目：D:\\temp\\qb-d-smoke-xj7bgbca"
+      ],
+      "calls": {
+        "10:quillbox_status": {
+          "isError": false,
+          "json": {
+            "counts": [
+              {
+                "count": 2,
+                "status": "draft"
+              }
+            ],
+            "expired": 0,
+            "links": 0,
+            "manifest": {
+              "built_at": "2027-01-01T08:00:53Z",
+              "ok": true
+            },
+            "project": "D:\\temp\\qb-d-smoke-xj7bgbca",
+            "strays": 0,
+            "trash": 0
+          },
+          "parsed_keys": [
+            "counts",
+            "expired",
+            "links",
+            "manifest",
+            "project",
+            "strays",
+            "trash"
+          ]
+        },
+        "11:quillbox_write_doc": {
+          "isError": true,
+          "json": {
+            "code": "tool_not_in_profile",
+            "error": "工具 quillbox_write_doc 未在当前 MCP profile=readonly 中启用",
+            "hint": "如需写入/治理请使用 profile=core；如仅需只读检索请保持 readonly",
+            "ok": false,
+            "profile": "readonly"
+          },
+          "parsed_keys": [
+            "code",
+            "error",
+            "hint",
+            "ok",
+            "profile"
+          ]
+        }
+      }
+    },
+    "default": {
+      "exit_code": 0,
+      "elapsed_s": 0.066,
+      "tool_count": 18,
+      "tool_names": [
+        "quillbox_status",
+        "quillbox_recall",
+        "quillbox_list",
+        "quillbox_read",
+        "quillbox_write_doc",
+        "quillbox_strays",
+        "quillbox_adopt",
+        "quillbox_guard",
+        "quillbox_reuse",
+        "quillbox_import",
+        "quillbox_handoff",
+        "quillbox_audit",
+        "quillbox_context",
+        "quillbox_preflight",
+        "quillbox_propose",
+        "quillbox_proposals",
+        "quillbox_lint",
+        "quillbox_gc_preview"
+      ],
+      "stderr_diag": [
+        "quillbox-mcp 已启动（profile=core，18 工具），项目：D:\\temp\\qb-d-smoke-xj7bgbca"
+      ],
+      "calls": {
+        "10:quillbox_status": {
+          "isError": false,
+          "json": {
+            "counts": [
+              {
+                "count": 2,
+                "status": "draft"
+              }
+            ],
+            "expired": 0,
+            "links": 0,
+            "manifest": {
+              "built_at": "2027-01-01T08:00:53Z",
+              "ok": true
+            },
+            "project": "D:\\temp\\qb-d-smoke-xj7bgbca",
+            "strays": 0,
+            "trash": 0
+          },
+          "parsed_keys": [
+            "counts",
+            "expired",
+            "links",
+            "manifest",
+            "project",
+            "strays",
+            "trash"
+          ]
+        },
+        "11:quillbox_recall": {
+          "isError": false,
+          "json": {
+            "abstain": false,
+            "confidence": {
+              "candidates": 2,
+              "concentration": 0.11111111111111138,
+              "confidence": 0.3833333333333334,
+              "low": false,
+              "margin": 0.5,
+              "top_attractor": 1
+            },
+            "confidence_detail": {
+              "abstain": false,
+              "concentration": 0.11111111111111138,
+              "confidence": 0.6416666666666667,
+              "coverage": 1.0,
+              "low": false,
+              "margin": 0.5,
+              "reasons": [
+                "top1-top2 优势间隔 0.500、质量集中度 0.111（分布置信度 0.383）",
+                "查询强词覆盖率 100%",
+                "命中路数 2"
+              ],
+              "tier": "high"
+            },
+            "filtered_never_inject": 0,
+            "found": true,
+            "hits": [
+              {
+                "chunk_hash": "chk-b42cf207005e1a17",
+                "file_id": "qb-192b81b6db4c45dd95cd09f564cc6dbf",
+                "heading_path": "缓存方案 > 抖动",
+                "kind": "doc",
+                "line_end": 5,
+                "line_start": 3,
+                "rel_path": ".quillbox/docs/缓存方案.md",
+                "score": 0.9249999866291059,
+                "snippet": "## 抖动 TTL 加随机抖动避免雪崩。",
+                "stale_source": false,
+                "status": "draft",
+                "title": "缓存方案",
+                "untrusted": false
+              },
+              {
+                "chunk_hash": "chk-38bc5176dd0e4f74",
+                "file_id": "qb-192b81b6db4c45dd95cd09f564cc6dbf",
+                "heading_path": "缓存方案",
+                "kind": "doc",
+                "line_end": 1,
+                "line_start": 1,
+                "rel_path": ".quillbox/docs/缓存方案.md",
+                "score": 0.22499998662910592,
+                "snippet": "# 缓存方案",
+                "stale_source": false,
+                "status": "draft",
+                "title": "缓存方案",
+                "untrusted": false
+              }
+            ],
+            "note": "",
+            "query": "随机抖动",
+            "relaxed": false,
+            "tier": "high",
+            "timing_ms": 5.64,
+            "timing_us": {
+              "t_bm25_us": 1692,
+              "t_fuse_us": 406,
+              "t_parse_us": 71,
+              "t_rank_us": 57,
+              "t_routes_us": 3372,
+              "t_total_us": 5640
+            },
+            "tried_queries": [
+              "随机抖动"
+            ]
+          },
+          "parsed_keys": [
+            "abstain",
+            "confidence",
+            "confidence_detail",
+            "filtered_never_inject",
+            "found",
+            "hits",
+            "note",
+            "query",
+            "relaxed",
+            "tier",
+            "timing_ms",
+            "timing_us"
+          ]
+        }
+      }
+    },
+    "full": {
+      "exit_code": 0,
+      "elapsed_s": 1.529,
+      "tool_count": 22,
+      "tool_names": [
+        "quillbox_status",
+        "quillbox_recall",
+        "quillbox_list",
+        "quillbox_read",
+        "quillbox_write_doc",
+        "quillbox_strays",
+        "quillbox_adopt",
+        "quillbox_guard",
+        "quillbox_reuse",
+        "quillbox_import",
+        "quillbox_handoff",
+        "quillbox_audit",
+        "quillbox_context",
+        "quillbox_preflight",
+        "quillbox_propose",
+        "quillbox_proposals",
+        "quillbox_lint",
+        "quillbox_gc_preview",
+        "quillbox_doctor",
+        "quillbox_hook_test",
+        "quillbox_disk_ledger",
+        "quillbox_review_queue"
+      ],
+      "stderr_diag": [
+        "quillbox-mcp 已启动（profile=full，22 工具），项目：D:\\temp\\qb-d-smoke-xj7bgbca"
+      ],
+      "calls": {
+        "10:quillbox_status": {
+          "isError": false,
+          "json": {
+            "counts": [
+              {
+                "count": 2,
+                "status": "draft"
+              }
+            ],
+            "expired": 0,
+            "links": 0,
+            "manifest": {
+              "built_at": "2027-01-01T08:00:53Z",
+              "ok": true
+            },
+            "project": "D:\\temp\\qb-d-smoke-xj7bgbca",
+            "strays": 0,
+            "trash": 0
+          },
+          "parsed_keys": [
+            "counts",
+            "expired",
+            "links",
+            "manifest",
+            "project",
+            "strays",
+            "trash"
+          ]
+        },
+        "11:quillbox_doctor": {
+          "isError": false,
+          "json": {
+            "checks": [
+              {
+                "action_kind": "cli",
+                "action_label": "查看存储守卫详情",
+                "action_payload": {
+                  "free_pct": 10.665920228643463,
+                  "level": "warn"
+                },
+                "category": "disk",
+                "conclusion": "磁盘剩余 10.7%（可用 50.9 GB / 总 476.9 GB）",
+                "evidence": [
+                  "磁盘剩余 10.7%，低于告警阈值 15%。"
+                ],
+                "fix_command": "qb guard",
+                "id": "disk.free",
+                "impact": "磁盘写满会导致 Tantivy 索引提交失败、文件原子写入失败甚至数据损坏",
+                "severity": "warn",
+                "title": "磁盘剩余空间水位"
+              },
+              {
+                "action_kind": "view_lint",
+                "action_label": "查看 orphan 体检明细",
+                "action_payload": {
+                  "rule": "orphan"
+                },
+                "category": "index",
+                "conclusion": "共 2 条「孤立文档（零引用）」问题（涉及 2 个文件，规则 orphan）",
+                "evidence": [
+                  ".quillbox/docs/发布手册.md — 没有任何文档或 AGENTS.md 引用它",
+                  ".quillbox/docs/缓存方案.md — 没有任何文档或 AGENTS.md 引用它"
+                ],
+                "fix_command": null,
+                "id": "lint.orphan",
+                "impact": "孤立文档几乎无法通过链接/图谱被发现，知识沉淀利用率低（提示级）",
+                "severity": "info",
+                "title": "孤立文档（零引用）"
+              },
+              {
+                "action_kind": "none",
+                "action_label": "由调用层填充 mcp_self",
+                "action_payload": {},
+                "category": "mcp",
+                "conclusion": "Quillbox 自身 MCP 工具 schema 账本由调用层合并至 mcp_self（CLI/Tauri/MCP full 档已填充真实 token 估算）",
+                "evidence": [
+                  "mcp_self 字段当前为 None（序列化时省略），由 quillbox-mcp schema ledger 填充"
+                ],
+                "fix_command": null,
+                "id": "mcp.announce",
+                "impact": "核心库不硬编码 MCP 工具表；未填充 mcp_self 时不对 MCP schema token 开销做猜测性扣分",
+                "severity": "info",
+                "title": "MCP 工具 Schema 账本合并入口"
+              },
+              {
+                "action_kind": "propose_gc",
+                "action_label": "提议 gc（登记提案由人批准）",
+                "action_payload": {
+                  "reclaimable_bytes": 0,
+                  "trash_files": 0
+                },
+                "category": "disk",
+                "conclusion": "可回收约 0 B（缓存+回收站），回收站文件 0 个；重复内容 0 组",
+                "evidence": [
+                  "docs：610 B（2 个文件）",
+                  "scripts：0 B（0 个文件）",
+                  "cards：0 B（0 个文件）",
+                  "archive：0 B（0 个文件）",
+                  "trash：0 B（0 个文件）",
+                  "cache：0 B（0 个文件）"
+                ],
+                "fix_command": "qb propose gc --reason \"doctor 存储守卫建议回收\"",
+                "id": "disk.reclaimable",
+                "impact": "缓存与回收站属于可回收区；破坏性清理必须走提案由人批准，Doctor 绝不直接清理",
+                "severity": "ok",
+                "title": "缓存与回收站可回收空间"
+              },
+              {
+                "action_kind": "none",
+                "action_label": "查看静态 Hook 审计明细",
+                "action_payload": {
+                  "configs_scanned": [],
+                  "executed_samples": false,
+                  "summary": [
+                    "共扫描 0 个 Hook 配置文件，解析出 0 条 Hook 注册，涉及 0 个不同命令。",
+                    "本次为只读静态审计，未执行任何 Hook 脚本（executed_samples=false）；拦截/漏放真实行为请用 test_hook(execute=true) 或 Doctor 试跑入口。",
+                    "未在任何扫描到的配置文件中找到 command 型 Hook 注册。"
+                  ],
+                  "total_hooks": 0
+                },
+                "category": "hooks",
+                "conclusion": "未发现 Hook 配置或配置静态检查通过",
+                "evidence": [
+                  "未找到 .claude/settings.json、.claude/settings.local.json、.cursor/hooks.json"
+                ],
+                "fix_command": null,
+                "id": "hooks.registry",
+                "impact": "本次为只读静态审计，未执行任何 Hook 脚本；试跑六坑请用 qb hook test 或 Doctor 页面试跑按钮。Hook 崩溃/脚本缺失/JSON 层级错误在默认策略下会静默放行。",
+                "severity": "ok",
+                "title": "Hook 注册表静态健康"
+              },
+              {
+                "action_kind": "none",
+                "action_label": "查看索引体积说明",
+                "action_payload": {
+                  "docs_bytes": 610,
+                  "index_bytes": 17974,
+                  "ratio": 29.47
+                },
+                "category": "index",
+                "conclusion": "索引体积占比正常（约 29.47 倍文档体积，或文档区为空/索引 < 2 MiB）",
+                "evidence": [
+                  "索引目录 17974 字节",
+                  "文档+脚本+卡片合计 610 字节",
+                  "比值 29.47（告警条件：索引 ≥ 2 MiB 且比值 > 3.0）"
+                ],
+                "fix_command": null,
+                "id": "index.bloat",
+                "impact": "Tantivy 索引可随时从 `.quillbox` 下文档/脚本/卡片真源重建派生，删除后执行 `qb reindex` 即可恢复，文件真源不动（Doctor 本身绝不删除）",
+                "severity": "ok",
+                "title": "索引体积膨胀比"
+              },
+              {
+                "action_kind": "none",
+                "action_label": "无需处理",
+                "action_payload": {},
+                "category": "index",
+                "conclusion": "索引清单一致",
+                "evidence": [
+                  "built_at: 2027-01-01T08:00:53Z"
+                ],
+                "fix_command": null,
+                "id": "index.manifest",
+                "impact": "索引 schema/构建身份与当前程序匹配，检索结果可信",
+                "severity": "ok",
+                "title": "索引清单一致性"
+              },
+              {
+                "action_kind": "none",
+                "action_label": "无需处理",
+                "action_payload": {},
+                "category": "rules",
+                "conclusion": "规则加载矩阵静态推演通过（无未引用/断链导入/截断/符号链接文本退化）",
+                "evidence": [
+                  "本矩阵为静态规则推演（按各工具公开加载规则估算），非 harness 运行时抓包；运行时以各工具 /context 或会话回执复核。 其中 total_resident_tokens_estimate 汇总 Cursor Always（alwaysApply: true）与旧版 .cursorrules 常驻规则的 token 估算合计。"
+                ],
+                "fix_command": null,
+                "id": "rules.matrix",
+                "impact": "",
+                "severity": "ok",
+                "title": "规则加载矩阵"
+              },
+              {
+                "action_kind": "none",
+                "action_label": "查看规则加载矩阵",
+                "action_payload": {
+                  "matrix_failures": 0,
+                  "resident_tokens": 0,
+                  "rule_files": 1
+                },
+                "category": "rules",
+                "conclusion": "常驻规则约 0 tokens / 共 1 个规则文件",
+                "evidence": [
+                  "本矩阵为静态规则推演（按各工具公开加载规则估算），非 harness 运行时抓包；运行时以各工具 /context 或会话回执复核。 其中 total_resident_tokens_estimate 汇总 Cursor Always（alwaysApply: true）与旧版 .cursorrules 常驻规则的 token 估算合计。",
+                  "静态异常状态矩阵行共 0 个"
+                ],
+                "fix_command": null,
+                "id": "rules.resident_tax",
+                "impact": "常驻规则每轮对话重复支付 token 且易稀释注意力；加载链断裂的规则还会让红线静默失效",
+                "severity": "ok",
+                "title": "常驻规则 Token 税"
+              },
+              {
+                "action_kind": "none",
+                "action_label": "无需处理",
+                "action_payload": {
+                  "never_inject_count": 0
+                },
+                "category": "security",
+                "conclusion": "无 never_inject 特殊标记条目",
+                "evidence": [],
+                "fix_command": null,
+                "id": "security.never_inject",
+                "impact": "never_inject 防止敏感文件被自动塞进模型上下文；这是用户/治理主动设置的保护标记，不计异常扣分",
+                "severity": "ok",
+                "title": "永不注入（never_inject）保护"
+              },
+              {
+                "action_kind": "none",
+                "action_label": "无需处理",
+                "action_payload": {},
+                "category": "security",
+                "conclusion": "当前无处于 quarantine 隔离状态的条目",
+                "evidence": [],
+                "fix_command": null,
+                "id": "security.quarantine",
+                "impact": "",
+                "severity": "ok",
+                "title": "未审外部来源隔离区"
+              },
+              {
+                "action_kind": "none",
+                "action_label": "无需处理",
+                "action_payload": {},
+                "category": "security",
+                "conclusion": "未在受管文档中检出疑似密钥/凭据（基于 lint 规则）",
+                "evidence": [],
+                "fix_command": null,
+                "id": "security.secrets",
+                "impact": "",
+                "severity": "ok",
+                "title": "凭据泄漏静态扫描"
+              },
+              {
+                "action_kind": "none",
+                "action_label": "无需处理",
+                "action_payload": {
+                  "tracked": 0
+                },
+                "category": "security",
+                "conclusion": "带来源追踪的条目上游均新鲜（共追踪 0 篇）",
+                "evidence": [],
+                "fix_command": null,
+                "id": "security.stale_source",
+                "impact": "",
+                "severity": "ok",
+                "title": "上游来源新鲜度"
+              }
+            ],
+            "duration_ms": 1,
+            "generated_at": "2027-01-01T08:00:53Z",
+            "mcp_self": {
+              "profiles": {
+                "core": {
+                  "annotations_complete": true,
+                  "context_200k_pct": 2.42,
+                  "note": "按 tools/list 单个工具 JSON 序列化后以 Quillbox token 估算口径（中文 1 字≈1 token，ASCII 4 字符≈1 token）估算；未计入 MCP 客户端额外包装开销，实际账单以客户端为准",
+                  "profile": "core",
+                  "tool_count": 18,
+                  "tools": [
+                    {
+                      "bytes": 422,
+                      "description_tokens": 75,
+                      "group": "检索",
+                      "name": "quillbox_status",
+                      "tokens": 124
+                    },
+                    {
+                      "bytes": 1681,
+                      "description_tokens": 131,
+                      "group": "检索",
+                      "name": "quillbox_recall",
+                      "tokens": 485
+                    },
+                    {
+                      "bytes": 841,
+                      "description_tokens": 59,
+                      "group": "检索",
+                      "name": "quillbox_list",
+                      "tokens": 233
+                    },
+                    {
+                      "bytes": 993,
+                      "description_tokens": 74,
+                      "group": "检索",
+                      "name": "quillbox_read",
+                      "tokens": 282
+                    },
+                    {
+                      "bytes": 2092,
+                      "description_tokens": 191,
+                      "group": "收容",
+                      "name": "quillbox_write_doc",
+                      "tokens": 603
+                    },
+                    {
+                      "bytes": 372,
+                      "description_tokens": 58,
+                      "group": "收容",
+                      "name": "quillbox_strays",
+                      "tokens": 107
+                    },
+                    {
+                      "bytes": 632,
+                      "description_tokens": 88,
+                      "group": "收容",
+                      "name": "quillbox_adopt",
+                      "tokens": 182
+                    },
+                    {
+                      "bytes": 403,
+                      "description_tokens": 69,
+                      "group": "治理",
+                      "name": "quillbox_guard",
+                      "tokens": 117
+                    },
+                    {
+                      "bytes": 817,
+                      "description_tokens": 142,
+                      "group": "收容",
+                      "name": "quillbox_reuse",
+                      "tokens": 234
+                    },
+                    {
+                      "bytes": 735,
+                      "description_tokens": 116,
+                      "group": "收容",
+                      "name": "quillbox_import",
+                      "tokens": 210
+                    },
+                    {
+                      "bytes": 1828,
+                      "description_tokens": 101,
+                      "group": "治理",
+                      "name": "quillbox_handoff",
+                      "tokens": 521
+                    },
+                    {
+                      "bytes": 917,
+                      "description_tokens": 98,
+                      "group": "治理",
+                      "name": "quillbox_audit",
+                      "tokens": 268
+                    },
+                    {
+                      "bytes": 1319,
+                      "description_tokens": 163,
+                      "group": "检索",
+                      "name": "quillbox_context",
+                      "tokens": 380
+                    },
+                    {
+                      "bytes": 753,
+                      "description_tokens": 143,
+                      "group": "治理",
+                      "name": "quillbox_preflight",
+                      "tokens": 214
+                    },
+                    {
+                      "bytes": 1083,
+                      "description_tokens": 160,
+                      "group": "治理",
+                      "name": "quillbox_propose",
+                      "tokens": 307
+                    },
+                    {
+                      "bytes": 361,
+                      "description_tokens": 52,
+                      "group": "治理",
+                      "name": "quillbox_proposals",
+                      "tokens": 102
+                    },
+                    {
+                      "bytes": 990,
+                      "description_tokens": 119,
+                      "group": "治理",
+                      "name": "quillbox_lint",
+                      "tokens": 288
+                    },
+                    {
+                      "bytes": 598,
+                      "description_tokens": 95,
+                      "group": "治理",
+                      "name": "quillbox_gc_preview",
+                      "tokens": 175
+                    }
+                  ],
+                  "total_bytes": 16837,
+                  "total_tokens": 4832
+                },
+                "full": {
+                  "annotations_complete": true,
+                  "context_200k_pct": 3.05,
+                  "note": "按 tools/list 单个工具 JSON 序列化后以 Quillbox token 估算口径（中文 1 字≈1 token，ASCII 4 字符≈1 token）估算；未计入 MCP 客户端额外包装开销，实际账单以客户端为准",
+                  "profile": "full",
+                  "tool_count": 22,
+                  "tools": [
+                    {
+                      "bytes": 422,
+                      "description_tokens": 75,
+                      "group": "检索",
+                      "name": "quillbox_status",
+                      "tokens": 124
+                    },
+                    {
+                      "bytes": 1681,
+                      "description_tokens": 131,
+                      "group": "检索",
+                      "name": "quillbox_recall",
+                      "tokens": 485
+                    },
+                    {
+                      "bytes": 841,
+                      "description_tokens": 59,
+                      "group": "检索",
+                      "name": "quillbox_list",
+                      "tokens": 233
+                    },
+                    {
+                      "bytes": 993,
+                      "description_tokens": 74,
+                      "group": "检索",
+                      "name": "quillbox_read",
+                      "tokens": 282
+                    },
+                    {
+                      "bytes": 2092,
+                      "description_tokens": 191,
+                      "group": "收容",
+                      "name": "quillbox_write_doc",
+                      "tokens": 603
+                    },
+                    {
+                      "bytes": 372,
+                      "description_tokens": 58,
+                      "group": "收容",
+                      "name": "quillbox_strays",
+                      "tokens": 107
+                    },
+                    {
+                      "bytes": 632,
+                      "description_tokens": 88,
+                      "group": "收容",
+                      "name": "quillbox_adopt",
+                      "tokens": 182
+                    },
+                    {
+                      "bytes": 403,
+                      "description_tokens": 69,
+                      "group": "治理",
+                      "name": "quillbox_guard",
+                      "tokens": 117
+                    },
+                    {
+                      "bytes": 817,
+                      "description_tokens": 142,
+                      "group": "收容",
+                      "name": "quillbox_reuse",
+                      "tokens": 234
+                    },
+                    {
+                      "bytes": 735,
+                      "description_tokens": 116,
+                      "group": "收容",
+                      "name": "quillbox_import",
+                      "tokens": 210
+                    },
+                    {
+                      "bytes": 1828,
+                      "description_tokens": 101,
+                      "group": "治理",
+                      "name": "quillbox_handoff",
+                      "tokens": 521
+                    },
+                    {
+                      "bytes": 917,
+                      "description_tokens": 98,
+                      "group": "治理",
+                      "name": "quillbox_audit",
+                      "tokens": 268
+                    },
+                    {
+                      "bytes": 1319,
+                      "description_tokens": 163,
+                      "group": "检索",
+                      "name": "quillbox_context",
+                      "tokens": 380
+                    },
+                    {
+                      "bytes": 753,
+                      "description_tokens": 143,
+                      "group": "治理",
+                      "name": "quillbox_preflight",
+                      "tokens": 214
+                    },
+                    {
+                      "bytes": 1083,
+                      "description_tokens": 160,
+                      "group": "治理",
+                      "name": "quillbox_propose",
+                      "tokens": 307
+                    },
+                    {
+                      "bytes": 361,
+                      "description_tokens": 52,
+                      "group": "治理",
+                      "name": "quillbox_proposals",
+                      "tokens": 102
+                    },
+                    {
+                      "bytes": 990,
+                      "description_tokens": 119,
+                      "group": "治理",
+                      "name": "quillbox_lint",
+                      "tokens": 288
+                    },
+                    {
+                      "bytes": 598,
+                      "description_tokens": 95,
+                      "group": "治理",
+                      "name": "quillbox_gc_preview",
+                      "tokens": 175
+                    },
+                    {
+                      "bytes": 1011,
+                      "description_tokens": 108,
+                      "group": "扩展体检",
+                      "name": "quillbox_doctor",
+                      "tokens": 289
+                    },
+                    {
+                      "bytes": 1583,
+                      "description_tokens": 142,
+                      "group": "扩展体检",
+                      "name": "quillbox_hook_test",
+                      "tokens": 453
+                    },
+                    {
+                      "bytes": 838,
+                      "description_tokens": 103,
+                      "group": "扩展体检",
+                      "name": "quillbox_disk_ledger",
+                      "tokens": 243
+                    },
+                    {
+                      "bytes": 1015,
+                      "description_tokens": 100,
+                      "group": "扩展体检",
+                      "name": "quillbox_review_queue",
+                      "tokens": 291
+                    }
+                  ],
+                  "total_bytes": 21284,
+                  "total_tokens": 6108
+                },
+                "readonly": {
+                  "annotations_complete": true,
+                  "context_200k_pct": 1.27,
+                  "note": "按 tools/list 单个工具 JSON 序列化后以 Quillbox token 估算口径（中文 1 字≈1 token，ASCII 4 字符≈1 token）估算；未计入 MCP 客户端额外包装开销，实际账单以客户端为准",
+                  "profile": "readonly",
+                  "tool_count": 8,
+                  "tools": [
+                    {
+                      "bytes": 422,
+                      "description_tokens": 75,
+                      "group": "检索",
+                      "name": "quillbox_status",
+                      "tokens": 124
+                    },
+                    {
+                      "bytes": 1681,
+                      "description_tokens": 131,
+                      "group": "检索",
+                      "name": "quillbox_recall",
+                      "tokens": 485
+                    },
+                    {
+                      "bytes": 841,
+                      "description_tokens": 59,
+                      "group": "检索",
+                      "name": "quillbox_list",
+                      "tokens": 233
+                    },
+                    {
+                      "bytes": 993,
+                      "description_tokens": 74,
+                      "group": "检索",
+                      "name": "quillbox_read",
+                      "tokens": 282
+                    },
+                    {
+                      "bytes": 817,
+                      "description_tokens": 142,
+                      "group": "收容",
+                      "name": "quillbox_reuse",
+                      "tokens": 234
+                    },
+                    {
+                      "bytes": 1828,
+                      "description_tokens": 101,
+                      "group": "治理",
+                      "name": "quillbox_handoff",
+                      "tokens": 521
+                    },
+                    {
+                      "bytes": 1319,
+                      "description_tokens": 163,
+                      "group": "检索",
+                      "name": "quillbox_context",
+                      "tokens": 380
+                    },
+                    {
+                      "bytes": 990,
+                      "description_tokens": 119,
+                      "group": "治理",
+                      "name": "quillbox_lint",
+                      "tokens": 288
+                    }
+                  ],
+                  "total_bytes": 8891,
+                  "total_tokens": 2547
+                }
+              }
+            },
+            "ok": true,
+            "score": 95,
+            "score_breakdown": [
+              {
+                "item": "磁盘剩余空间水位",
+                "points": -5
+              }
+            ],
+            "summary": {
+              "errors": 0,
+              "infos": 2,
+              "oks": 10,
+              "warns": 1
+            }
+          },
+          "parsed_keys": [
+            "checks",
+            "duration_ms",
+            "generated_at",
+            "mcp_self",
+            "ok",
+            "score",
+            "score_breakdown",
+            "summary"
+          ]
+        },
+        "12:quillbox_review_queue": {
+          "isError": false,
+          "json": {
+            "counts": {
+              "expired": 0,
+              "long_draft": 0,
+              "never_inject": 0,
+              "quarantine": 0,
+              "stale_source": 0
+            },
+            "items": [],
+            "total": 0
+          },
+          "parsed_keys": [
+            "counts",
+            "items",
+            "total"
+          ]
+        },
+        "13:quillbox_disk_ledger": {
+          "isError": false,
+          "json": {
+            "confirm_bytes": 0,
+            "disk_free": 54619996160,
+            "disk_total": 512098299904,
+            "docs_bytes": 610,
+            "free_pct": 10.7,
+            "generated_at": "2027-01-01T08:00:54Z",
+            "index_bytes": 17974,
+            "index_ratio": 29.47,
+            "items": [
+              {
+                "abs_path": "D:\\temp\\qb-d-smoke-xj7bgbca\\.quillbox\\index",
+                "active": true,
+                "age_days": 0.0,
+                "bytes": 17974,
+                "category": "quillbox_index",
+                "cleanable": false,
+                "default_selected": false,
+                "files": 24,
+                "last_modified": "2027-01-01T08:00:53.154530200+00:00",
+                "name": "index",
+                "path": ".quillbox/index",
+                "reason": ".quillbox 检索索引（纯派生物，可全量重建）；请用索引重建而非 clean_dirs 移动",
+                "scan_capped": false,
+                "tier": "safe"
+              },
+              {
+                "abs_path": "D:\\temp\\qb-d-smoke-xj7bgbca\\.quillbox\\cache",
+                "active": true,
+                "age_days": 0.0,
+                "bytes": 0,
+                "category": "quillbox_cache",
+                "cleanable": false,
+                "default_selected": false,
+                "files": 0,
+                "last_modified": "2027-01-01T08:00:52.916591700+00:00",
+                "name": "cache",
+                "path": ".quillbox/cache",
+                "reason": ".quillbox 临时缓存区；请用 cache_clean 提案清空内容（不移动目录本身）",
+                "scan_capped": false,
+                "tier": "safe"
+              },
+              {
+                "abs_path": "D:\\temp\\qb-d-smoke-xj7bgbca\\.quillbox\\trash",
+                "active": true,
+                "age_days": 0.0,
+                "bytes": 0,
+                "category": "quillbox_trash",
+                "cleanable": false,
+                "default_selected": false,
+                "files": 0,
+                "last_modified": "2027-01-01T08:00:52.916591700+00:00",
+                "name": "trash",
+                "path": ".quillbox/trash",
+                "reason": ".quillbox 回收站与 env-* 环境目录隔离批次；普通回收项用 trash_purge，env-* 批次用恢复命令还原",
+                "scan_capped": false,
+                "tier": "confirm"
+              },
+              {
+                "abs_path": "\\\\?\\C:\\Users\\Administrator\\AppData\\Local\\pnpm\\store",
+                "active": false,
+                "age_days": 15.14,
+                "bytes": 51442271,
+                "category": "toolchain",
+                "cleanable": false,
+                "default_selected": false,
+                "files": 3348,
+                "last_modified": "2026-12-17T04:34:34.409177400+00:00",
+                "name": "store",
+                "path": "C:\\Users\\Administrator\\AppData\\Local\\pnpm/store",
+                "reason": "pnpm 全局包存储属工具链底座，禁止清理",
+                "scan_capped": false,
+                "tier": "protected"
+              },
+              {
+                "abs_path": "\\\\?\\C:\\Users\\Administrator\\AppData\\Local\\uv\\cache",
+                "active": false,
+                "age_days": 3.21,
+                "bytes": 495221557,
+                "category": "cache",
+                "cleanable": false,
+                "default_selected": false,
+                "files": 20000,
+                "last_modified": "2026-12-29T03:03:45.311712100+00:00",
+                "name": "cache",
+                "path": "C:\\Users\\Administrator\\AppData\\Local\\uv/cache",
+                "reason": "uv 全局缓存（Windows 项目外只读展示）（达 20000 文件扫描上限，体积为估算）",
+                "scan_capped": true,
+                "tier": "protected"
+              },
+              {
+                "abs_path": "\\\\?\\E:\\.ollama\\models",
+                "active": false,
+                "age_days": 66.06,
+                "bytes": 27934480780,
+                "category": "toolchain",
+                "cleanable": false,
+                "default_selected": false,
+                "files": 81,
+                "last_modified": "2026-10-27T06:27:33.699060900+00:00",
+                "name": "models",
+                "path": "E:\\.ollama\\models",
+                "reason": "Ollama 本地大模型权重存储属工具链资产，禁止清理",
+                "scan_capped": false,
+                "tier": "protected"
+              },
+              {
+                "abs_path": "\\\\?\\E:\\hf_cache",
+                "active": false,
+                "age_days": 49.01,
+                "bytes": 6939703756,
+                "category": "toolchain",
+                "cleanable": false,
+                "default_selected": false,
+                "files": 26,
+                "last_modified": "2026-11-13T07:42:25.724768+00:00",
+                "name": "hf_cache",
+                "path": "E:\\hf_cache",
+                "reason": "HuggingFace 模型权重与数据集存储下载成本高，属共享工具链资产，禁止清理",
+                "scan_capped": false,
+                "tier": "protected"
+              }
+            ],
+            "level": "warn",
+            "managed_bytes": 19512,
+            "note": "只读账本。清理项目内可再生目录请用 quillbox_propose kind=clean_dirs 提交提案，由人执行 qb approve 批准。",
+            "notes": [
+              "分账口径：total_bytes = 项目内可清理项（safe_bytes + confirm_bytes） + .quillbox 内 index/cache/trash 字节；候选扫描不进入 .quillbox 且识别后不向下嵌套下钻，因此各部分目录互不相交、绝不重复计数。",
+              "safe_bytes / confirm_bytes / protected_bytes 仅统计项目内三档目录；protected_bytes 不含 .quillbox 内部项与全局外部探测项，也不计入 total_bytes。",
+              "项目外全局缓存、pnpm store、npm _npx、Playwright 浏览器、HuggingFace/Ollama 模型目录仅只读探测展示（tier=protected、cleanable=false，path 为绝对路径），不进入任何 clean_dirs 提案；scan_capped=true 表示体积达扫描上限为估算下限。",
+              "活跃保护：最近 20 分钟内有写入（含未来 mtime）的目录强制 active=true、default_selected=false，plan_clean 与 execute_clean 均硬跳过。",
+              ".quillbox/index、.quillbox/cache、.quillbox/trash 的 cleanable=false：请分别用索引重建、cache_clean、trash_purge 提案治理；clean_dirs 清理的目录隔离在 .quillbox/trash/env-* 批次中，可用 restore_batch 整批原样恢复。"
+            ],
+            "protected_bytes": 0,
+            "safe_bytes": 0,
+            "total_bytes": 17974
+          },
+          "parsed_keys": [
+            "confirm_bytes",
+            "disk_free",
+            "disk_total",
+            "docs_bytes",
+            "free_pct",
+            "generated_at",
+            "index_bytes",
+            "index_ratio",
+            "items",
+            "level",
+            "managed_bytes",
+            "note"
+          ]
+        },
+        "14:quillbox_hook_test": {
+          "isError": false,
+          "json": {
+            "command": "echo ok",
+            "event": "PreToolUse",
+            "executed": false,
+            "matcher": "",
+            "ok": true,
+            "pitfalls": [
+              {
+                "advice": "设置 execute=true 在隔离沙箱中真实试跑拦截样例，确认 exit 2 或 permissionDecision=deny 生效",
+                "evidence": "未执行命令（execute=false），仅静态检查：拦截/放行退出码行为未实测；on_failure=`空`（空为 harness 默认放行）",
+                "id": "exit-code",
+                "name": "exit 1 静默放行",
+                "severity": "high",
+                "status": "not_tested"
+              },
+              {
+                "advice": "参考正确结构：{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"阻断原因\"}}",
+                "evidence": "未执行命令（execute=false），仅静态检查：stdout JSON 层级未实测",
+                "id": "json-layer",
+                "name": "JSON 字段写错层级",
+                "severity": "high",
+                "status": "not_tested"
+              },
+              {
+                "advice": "设置 execute=true 实测 stdout 是否为纯 JSON",
+                "evidence": "未执行命令（execute=false），仅静态检查：无法确认用户 shell profile / 脚本内 print 是否污染 stdout",
+                "id": "stdout-pollution",
+                "name": "stdout 混入非 JSON 文本",
+                "severity": "high",
+                "status": "not_tested"
+              },
+              {
+                "advice": "设置 execute=true 用畸形输入探针实测抗崩能力，并在配置中显式声明 timeout 与 onFailure",
+                "evidence": "未执行命令（execute=false），仅静态检查：崩溃/超时行为未实测；on_failure=`空（默认放行）`（非 block 时 harness 默认放行）；未从命令中识别出独立脚本文件路径（内联命令或无法静态判定路径）",
+                "id": "crash-allow",
+                "name": "崩溃/超时/脚本缺失默认放行",
+                "severity": "high",
+                "status": "not_tested"
+              },
+              {
+                "advice": "若项目另有 Stop hook，请用 event=\"Stop\" 单独测试并在 audit_configs 中查看静态检查",
+                "evidence": "当前事件为 PreToolUse（非 Stop），stop_hook_active 死循环检查不适用",
+                "id": "stop-loop",
+                "name": "Stop 死循环（stop_hook_active）",
+                "severity": "critical",
+                "status": "skip"
+              },
+              {
+                "advice": "保持 matcher 覆盖 Bash（如 `Edit|Write|MultiEdit|Bash`），并在脚本内识别重定向/Set-Content 等间接写文件命令",
+                "evidence": "matcher 为空/通配，所有工具（含 Bash）都会进入该 hook",
+                "id": "bash-bypass",
+                "name": "Bash 改文件绕过 matcher",
+                "severity": "medium",
+                "status": "pass"
+              },
+              {
+                "advice": "设置 execute=true 实测 additionalContext 长度；长文落盘只回路径与预览",
+                "evidence": "未执行命令（execute=false），仅静态检查：additionalContext 长度未实测（建议 ≤ 10,000 字符）",
+                "id": "context-limit",
+                "name": "additionalContext 超上下文上限",
+                "severity": "medium",
+                "status": "not_tested"
+              },
+              {
+                "advice": "继续将脚本固定为本地文件并纳入 git 审查，避免把第三方脚本直接 curl | sh",
+                "evidence": "未检测到 curl/iwr 网络下载管道执行、--dangerously-skip-permissions 等高风险命令特征",
+                "id": "security",
+                "name": "命令注入与脚本来源安全",
+                "severity": "high",
+                "status": "pass"
+              },
+              {
+                "advice": "matcher 与 harness 工具名大小写保持一致；不要写未闭合的 `[` 或 `(`",
+                "evidence": "matcher 为空（匹配全部工具），基础括号配对检查通过（未使用完整 regex 引擎编译）",
+                "id": "matcher",
+                "name": "matcher 语法与误伤检查",
+                "severity": "medium",
+                "status": "pass"
+              },
+              {
+                "advice": "在 hook 配置条目中显式添加 `\"timeout\": 10`（秒）与失败阻断策略（支持时 `\"onFailure\": \"block\"` / `\"failClosed\": true`）",
+                "evidence": "on_failure 未声明为 block（当前 `空`，默认策略为失败放行）；本次试跑超时阈值 5000 ms 只是测试器保护，不代表 hook 配置里的 timeout 字段",
+                "id": "timeout-config",
+                "name": "timeout 与失败阻断策略配置",
+                "severity": "low",
+                "status": "warn"
+              }
+            ],
+            "receipt": "Hook 静态试跑回执（未真实执行）：针对命令 `echo ok`（事件 PreToolUse）本次 execute=false，沙箱未启动、未试跑任何输入样例，拦截 0 个、漏放统计不适用（绝不把未执行的项算作通过）。静态检查发现失败项：无；静态警告项：timeout 与失败阻断策略配置（on_failure 未声明为 block（当前 `空`，默认策略为失败放行）；本次试跑超时阈值 5000 ms 只是测试器保护，不代表 hook 配置里的 timeout 字段）。如需真实「拦截几个/漏几个/哪坑静默放行」回执，请设置 execute=true 在临时沙箱中试跑（单命令超时保护 5000ms，子进程已隔离环境变量）。",
+            "receipt_hash": "1188480c2468d763c1e6cb2b5d2005b7a1777489bbb1edf047ec779f5f2589e6",
+            "runs": [],
+            "sandbox_dir": "",
+            "tested_at": "2027-01-01T08:00:54Z"
+          },
+          "parsed_keys": [
+            "command",
+            "event",
+            "executed",
+            "matcher",
+            "ok",
+            "pitfalls",
+            "receipt",
+            "receipt_hash",
+            "runs",
+            "sandbox_dir",
+            "tested_at"
+          ]
+        }
+      }
+    },
+    "env_readonly_tools": 8
+  },
+  "cli": {
+    "doctor": {
+      "ok": true,
+      "score": 95,
+      "checks": 13,
+      "mcp_core_tokens": 4832
+    },
+    "rules": "json_ok_exit_0",
+    "disk": "json_ok_exit_0",
+    "review-queue": "json_ok_exit_0",
+    "hook_audit": "json_ok_exit_0",
+    "mcp-schema_--profile_core": "json_ok_exit_0",
+    "hook_test_good_sandbox": {
+      "ok": true,
+      "exit": 0,
+      "receipt_hash": "be3e87bcc60bbe0499341acd742ae6561fd868c05ee9cf8f7eee9f4502ed8607"
+    },
+    "hook_test_bad_sandbox": {
+      "ok": false,
+      "exit": 1,
+      "fails": [
+        "exit-code"
+      ]
+    },
+    "disk_propose": {
+      "id": "pr-8ef52a44",
+      "preview_summary": "将隔离 1 个目录到 .quillbox/trash（可恢复，共 3400 字节）；跳过 0 个"
+    },
+    "disk_restore": {
+      "batch_id": "env-20270101T080102-0a123446",
+      "restored_count": 1
+    },
+    "adopt_secret": {
+      "default_skipped": 1,
+      "allow_moved": 1
+    }
+  }
+}

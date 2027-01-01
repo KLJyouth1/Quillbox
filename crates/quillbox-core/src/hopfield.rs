@@ -12,7 +12,7 @@
 //!
 //! `softmax` / `entropy_norm` / `refine_weights` 仍保留用于 Modern Hopfield 检索分布演示与调参。
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// 逆温度 β（用于 softmax 与多步精化演示；置信度公式不依赖 β）
 pub const HOPFIELD_BETA: f64 = 6.0;
@@ -25,7 +25,7 @@ pub const HOPFIELD_EPS: f64 = 1e-4;
 /// - 真实并列/相邻名次（RRF 相对差 1–2%）→ 0.01–0.03；
 /// - 宽泛查询但头名略占优（RRF 领先 ~14%，如 recall_quality 夹具的「缓存」「报告」）→ ~0.10–0.11，仍应提示复核；
 /// - 明确领先（RRF 相对领先 ≥20%，如多路命中或间隔明显）→ ≥0.14；单候选 → 1.0。
-/// 因此阈值取 0.12：低于它说明头名没有足够优势，应提示人工复核。
+///   因此阈值取 0.12：低于它说明头名没有足够优势，应提示人工复核。
 pub const CONFIDENCE_LOW: f64 = 0.12;
 /// 置信度只评估前 K 个候选（长尾不参与）
 pub const CONFIDENCE_TOP_K: usize = 8;
@@ -109,7 +109,7 @@ pub fn assess(sorted_scores: &[f64]) -> Confidence {
         };
     }
     let s1 = top[0];
-    if !(s1 > 0.0) {
+    if s1.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
         // 非正/退化分数尺度：无法判断相对优势，保守判低置信
         return Confidence {
             confidence: 0.0,
@@ -144,6 +144,116 @@ pub fn assess(sorted_scores: &[f64]) -> Confidence {
         low: confidence < CONFIDENCE_LOW,
         candidates: n,
         top_attractor: 1,
+    }
+}
+
+/// 三档置信度评估结果（融合分数分布、强词覆盖率、多路佐证与精确标识符命中）。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct FeatureAssessment {
+    /// 综合置信度分数（0.50·base + 0.35·coverage + 0.15·route_agreement，值域 [0,1]）
+    pub confidence: f64,
+    /// 三档标签：`"high"` / `"medium"` / `"low"`
+    pub tier: String,
+    /// top1−top2 相对优势间隔（来自 `assess`）
+    pub margin: f64,
+    /// 前 8 名质量集中度（来自 `assess`）
+    pub concentration: f64,
+    /// top1 对查询强词（≥2 字符的过滤后词项）的字面覆盖率 [0,1]
+    pub coverage: f64,
+    /// 是否低置信（恒等于 `tier == "low"`）
+    pub low: bool,
+    /// 建议拒答（咨询性信号：无候选或强词覆盖极低且无优势间隔/精确标识符）
+    pub abstain: bool,
+    /// 中文可解释依据，供 UI / MCP / 上下文包展示「为什么给这一档」
+    pub reasons: Vec<String>,
+}
+
+/// 特征融合三档置信度评估（尺度鲁棒、纯函数）。
+///
+/// - `sorted_scores`：候选排序分数（如 RRF），降序，传全部候选即可（内部只取前 `CONFIDENCE_TOP_K` 个算分布特征）；
+/// - `query_coverage`：top1 对查询强词的覆盖率（自动截断到 `[0,1]`）；
+/// - `route_hits`：top1 命中的不同检索路数（bm25 / heading / meta / assoc / ppr），用于多路交叉印证；
+/// - `exact_identifier_hit`：查询含文件路径/扩展名/错误码/引号短语等精确标识符且字面命中 top1；
+/// - `stale_top1`：top1 上游源文件已变更或缺失（stale_source），会封顶到 medium 并给出原因。
+pub fn assess_features(
+    sorted_scores: &[f64],
+    query_coverage: f64,
+    route_hits: usize,
+    exact_identifier_hit: bool,
+    stale_top1: bool,
+) -> FeatureAssessment {
+    let base = assess(sorted_scores);
+    let coverage = if query_coverage.is_finite() {
+        query_coverage.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let route_agreement = (route_hits as f64 / 3.0).clamp(0.0, 1.0);
+    let score = (0.50 * base.confidence + 0.35 * coverage + 0.15 * route_agreement).clamp(0.0, 1.0);
+
+    let low_rule = score < 0.28
+        || coverage < 0.34
+        || (base.margin < 0.04 && route_hits <= 1 && !exact_identifier_hit);
+
+    let mut tier = (if low_rule {
+        "low"
+    } else if score >= 0.52
+        && coverage >= 0.6
+        && (exact_identifier_hit || base.margin >= 0.12 || route_hits >= 2)
+        && !stale_top1
+    {
+        "high"
+    } else {
+        "medium"
+    })
+    .to_string();
+
+    let abstain = sorted_scores.is_empty()
+        || (coverage < 0.25 && !exact_identifier_hit && base.margin < 0.15);
+    let low = tier == "low";
+
+    let mut reasons = Vec::new();
+    if sorted_scores.is_empty() {
+        reasons.push("无检索候选命中".to_string());
+    }
+    reasons.push(format!(
+        "top1-top2 优势间隔 {:.3}、质量集中度 {:.3}（分布置信度 {:.3}）",
+        base.margin, base.concentration, base.confidence
+    ));
+    reasons.push(format!("查询强词覆盖率 {:.0}%", coverage * 100.0));
+    reasons.push(format!("命中路数 {route_hits}"));
+    if exact_identifier_hit {
+        reasons.push("精确标识符字面命中".to_string());
+    }
+    if coverage < 0.34 && !sorted_scores.is_empty() {
+        reasons.push("top1 强词覆盖不足，可能只漂中边缘词".to_string());
+    }
+    if !sorted_scores.is_empty()
+        && base.margin < 0.04
+        && route_hits <= 1
+        && !exact_identifier_hit
+    {
+        reasons.push("头名与次名接近并列且缺少多路佐证".to_string());
+    }
+    if stale_top1 {
+        if tier == "high" {
+            tier = "medium".to_string();
+        }
+        reasons.push("top1 上游源已变更（stale_source），已降级置信度，请核对原文".to_string());
+    }
+    if abstain && !sorted_scores.is_empty() {
+        reasons.push("证据覆盖极低且无显著优势，建议拒答并如实说明未找到可靠内容".to_string());
+    }
+
+    FeatureAssessment {
+        confidence: score,
+        tier,
+        margin: base.margin,
+        concentration: base.concentration,
+        coverage,
+        low,
+        abstain,
+        reasons,
     }
 }
 
@@ -245,5 +355,59 @@ mod tests {
         assert!((w.iter().sum::<f64>() - 1.0).abs() < 1e-9);
         let (empty, s) = refine_weights(&[], HOPFIELD_BETA, HOPFIELD_MAX_STEPS, HOPFIELD_EPS);
         assert!(empty.is_empty() && s == 0);
+    }
+
+    #[test]
+    fn feature_assessment_tiers_abstention_and_stale_cap() {
+        // 明确赢家 + 高覆盖 + 多路佐证 → high
+        let high = assess_features(&[0.10, 0.02, 0.015], 0.9, 3, true, false);
+        assert_eq!(high.tier, "high", "{high:?}");
+        assert!(!high.low && !high.abstain, "{high:?}");
+        assert!(high.confidence > 0.52);
+        assert!(!high.reasons.is_empty());
+
+        // 单候选清晰命中且覆盖高 → high
+        let single = assess_features(&[0.016], 0.85, 2, false, false);
+        assert_eq!(single.tier, "high", "{single:?}");
+
+        // 强词覆盖极低且并列（宽泛问句漂中边缘词）→ low + abstain
+        let edge = assess_features(&[0.05, 0.048], 0.2, 1, false, false);
+        assert_eq!(edge.tier, "low");
+        assert!(edge.low && edge.abstain, "{edge:?}");
+
+        // 强词覆盖中等偏低（0.28 < 0.34）但不足以触发 abstain 的极严条件 → low 不一定 abstain
+        let cov_low = assess_features(&[0.10, 0.02], 0.30, 3, true, false);
+        assert!(cov_low.low && cov_low.tier == "low", "{cov_low:?}");
+        assert!(!cov_low.abstain, "{cov_low:?}");
+
+        // 覆盖满但同分真并列、仅 1 路、无精确标识符 → low（真并列规则）
+        let tie = assess_features(&[1.0 / 61.0, 1.0 / 61.0], 1.0, 1, false, false);
+        assert_eq!(tie.tier, "low", "{tie:?}");
+
+        // 同分并列但覆盖满且有多路佐证 → 不是低置信，但也达不到 high（margin 小）→ medium
+        let corroborated = assess_features(&[0.05, 0.05, 0.04], 1.0, 2, false, false);
+        assert_eq!(corroborated.tier, "medium", "{corroborated:?}");
+        assert!(!corroborated.low);
+
+        // stale_top1 把 high 封顶为 medium 并追加原因
+        let stale = assess_features(&[0.10, 0.02, 0.015], 0.9, 3, true, true);
+        assert_eq!(stale.tier, "medium", "{stale:?}");
+        assert!(stale.reasons.iter().any(|r| r.contains("stale_source")));
+
+        // 空候选 → abstain + low
+        let empty = assess_features(&[], 0.0, 0, false, false);
+        assert!(empty.abstain && empty.low && empty.tier == "low");
+
+        // low 字段恒等于 tier == "low"
+        for r in [high, single, edge, cov_low, tie, corroborated, stale, empty] {
+            assert_eq!(r.low, r.tier == "low");
+            assert!((0.0..=1.0).contains(&r.confidence));
+        }
+
+        // 尺度不变性
+        let a = assess_features(&[0.05, 0.02, 0.01], 0.75, 2, false, false);
+        let b = assess_features(&[50.0, 20.0, 10.0], 0.75, 2, false, false);
+        assert_eq!(a.tier, b.tier);
+        assert!((a.confidence - b.confidence).abs() < 1e-12);
     }
 }

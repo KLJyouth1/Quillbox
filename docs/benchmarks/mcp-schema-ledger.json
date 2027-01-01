@@ -1,0 +1,371 @@
+{
+  "core": {
+    "annotations_complete": true,
+    "context_200k_pct": 2.42,
+    "note": "按 tools/list 单个工具 JSON 序列化后以 Quillbox token 估算口径（中文 1 字≈1 token，ASCII 4 字符≈1 token）估算；未计入 MCP 客户端额外包装开销，实际账单以客户端为准",
+    "profile": "core",
+    "tool_count": 18,
+    "tools": [
+      {
+        "bytes": 422,
+        "description_tokens": 75,
+        "group": "检索",
+        "name": "quillbox_status",
+        "tokens": 124
+      },
+      {
+        "bytes": 1681,
+        "description_tokens": 131,
+        "group": "检索",
+        "name": "quillbox_recall",
+        "tokens": 485
+      },
+      {
+        "bytes": 841,
+        "description_tokens": 59,
+        "group": "检索",
+        "name": "quillbox_list",
+        "tokens": 233
+      },
+      {
+        "bytes": 993,
+        "description_tokens": 74,
+        "group": "检索",
+        "name": "quillbox_read",
+        "tokens": 282
+      },
+      {
+        "bytes": 2092,
+        "description_tokens": 191,
+        "group": "收容",
+        "name": "quillbox_write_doc",
+        "tokens": 603
+      },
+      {
+        "bytes": 372,
+        "description_tokens": 58,
+        "group": "收容",
+        "name": "quillbox_strays",
+        "tokens": 107
+      },
+      {
+        "bytes": 632,
+        "description_tokens": 88,
+        "group": "收容",
+        "name": "quillbox_adopt",
+        "tokens": 182
+      },
+      {
+        "bytes": 403,
+        "description_tokens": 69,
+        "group": "治理",
+        "name": "quillbox_guard",
+        "tokens": 117
+      },
+      {
+        "bytes": 817,
+        "description_tokens": 142,
+        "group": "收容",
+        "name": "quillbox_reuse",
+        "tokens": 234
+      },
+      {
+        "bytes": 735,
+        "description_tokens": 116,
+        "group": "收容",
+        "name": "quillbox_import",
+        "tokens": 210
+      },
+      {
+        "bytes": 1828,
+        "description_tokens": 101,
+        "group": "治理",
+        "name": "quillbox_handoff",
+        "tokens": 521
+      },
+      {
+        "bytes": 917,
+        "description_tokens": 98,
+        "group": "治理",
+        "name": "quillbox_audit",
+        "tokens": 268
+      },
+      {
+        "bytes": 1319,
+        "description_tokens": 163,
+        "group": "检索",
+        "name": "quillbox_context",
+        "tokens": 380
+      },
+      {
+        "bytes": 753,
+        "description_tokens": 143,
+        "group": "治理",
+        "name": "quillbox_preflight",
+        "tokens": 214
+      },
+      {
+        "bytes": 1083,
+        "description_tokens": 160,
+        "group": "治理",
+        "name": "quillbox_propose",
+        "tokens": 307
+      },
+      {
+        "bytes": 361,
+        "description_tokens": 52,
+        "group": "治理",
+        "name": "quillbox_proposals",
+        "tokens": 102
+      },
+      {
+        "bytes": 990,
+        "description_tokens": 119,
+        "group": "治理",
+        "name": "quillbox_lint",
+        "tokens": 288
+      },
+      {
+        "bytes": 598,
+        "description_tokens": 95,
+        "group": "治理",
+        "name": "quillbox_gc_preview",
+        "tokens": 175
+      }
+    ],
+    "total_bytes": 16837,
+    "total_tokens": 4832
+  },
+  "full": {
+    "annotations_complete": true,
+    "context_200k_pct": 3.05,
+    "note": "按 tools/list 单个工具 JSON 序列化后以 Quillbox token 估算口径（中文 1 字≈1 token，ASCII 4 字符≈1 token）估算；未计入 MCP 客户端额外包装开销，实际账单以客户端为准",
+    "profile": "full",
+    "tool_count": 22,
+    "tools": [
+      {
+        "bytes": 422,
+        "description_tokens": 75,
+        "group": "检索",
+        "name": "quillbox_status",
+        "tokens": 124
+      },
+      {
+        "bytes": 1681,
+        "description_tokens": 131,
+        "group": "检索",
+        "name": "quillbox_recall",
+        "tokens": 485
+      },
+      {
+        "bytes": 841,
+        "description_tokens": 59,
+        "group": "检索",
+        "name": "quillbox_list",
+        "tokens": 233
+      },
+      {
+        "bytes": 993,
+        "description_tokens": 74,
+        "group": "检索",
+        "name": "quillbox_read",
+        "tokens": 282
+      },
+      {
+        "bytes": 2092,
+        "description_tokens": 191,
+        "group": "收容",
+        "name": "quillbox_write_doc",
+        "tokens": 603
+      },
+      {
+        "bytes": 372,
+        "description_tokens": 58,
+        "group": "收容",
+        "name": "quillbox_strays",
+        "tokens": 107
+      },
+      {
+        "bytes": 632,
+        "description_tokens": 88,
+        "group": "收容",
+        "name": "quillbox_adopt",
+        "tokens": 182
+      },
+      {
+        "bytes": 403,
+        "description_tokens": 69,
+        "group": "治理",
+        "name": "quillbox_guard",
+        "tokens": 117
+      },
+      {
+        "bytes": 817,
+        "description_tokens": 142,
+        "group": "收容",
+        "name": "quillbox_reuse",
+        "tokens": 234
+      },
+      {
+        "bytes": 735,
+        "description_tokens": 116,
+        "group": "收容",
+        "name": "quillbox_import",
+        "tokens": 210
+      },
+      {
+        "bytes": 1828,
+        "description_tokens": 101,
+        "group": "治理",
+        "name": "quillbox_handoff",
+        "tokens": 521
+      },
+      {
+        "bytes": 917,
+        "description_tokens": 98,
+        "group": "治理",
+        "name": "quillbox_audit",
+        "tokens": 268
+      },
+      {
+        "bytes": 1319,
+        "description_tokens": 163,
+        "group": "检索",
+        "name": "quillbox_context",
+        "tokens": 380
+      },
+      {
+        "bytes": 753,
+        "description_tokens": 143,
+        "group": "治理",
+        "name": "quillbox_preflight",
+        "tokens": 214
+      },
+      {
+        "bytes": 1083,
+        "description_tokens": 160,
+        "group": "治理",
+        "name": "quillbox_propose",
+        "tokens": 307
+      },
+      {
+        "bytes": 361,
+        "description_tokens": 52,
+        "group": "治理",
+        "name": "quillbox_proposals",
+        "tokens": 102
+      },
+      {
+        "bytes": 990,
+        "description_tokens": 119,
+        "group": "治理",
+        "name": "quillbox_lint",
+        "tokens": 288
+      },
+      {
+        "bytes": 598,
+        "description_tokens": 95,
+        "group": "治理",
+        "name": "quillbox_gc_preview",
+        "tokens": 175
+      },
+      {
+        "bytes": 1011,
+        "description_tokens": 108,
+        "group": "扩展体检",
+        "name": "quillbox_doctor",
+        "tokens": 289
+      },
+      {
+        "bytes": 1583,
+        "description_tokens": 142,
+        "group": "扩展体检",
+        "name": "quillbox_hook_test",
+        "tokens": 453
+      },
+      {
+        "bytes": 838,
+        "description_tokens": 103,
+        "group": "扩展体检",
+        "name": "quillbox_disk_ledger",
+        "tokens": 243
+      },
+      {
+        "bytes": 1015,
+        "description_tokens": 100,
+        "group": "扩展体检",
+        "name": "quillbox_review_queue",
+        "tokens": 291
+      }
+    ],
+    "total_bytes": 21284,
+    "total_tokens": 6108
+  },
+  "readonly": {
+    "annotations_complete": true,
+    "context_200k_pct": 1.27,
+    "note": "按 tools/list 单个工具 JSON 序列化后以 Quillbox token 估算口径（中文 1 字≈1 token，ASCII 4 字符≈1 token）估算；未计入 MCP 客户端额外包装开销，实际账单以客户端为准",
+    "profile": "readonly",
+    "tool_count": 8,
+    "tools": [
+      {
+        "bytes": 422,
+        "description_tokens": 75,
+        "group": "检索",
+        "name": "quillbox_status",
+        "tokens": 124
+      },
+      {
+        "bytes": 1681,
+        "description_tokens": 131,
+        "group": "检索",
+        "name": "quillbox_recall",
+        "tokens": 485
+      },
+      {
+        "bytes": 841,
+        "description_tokens": 59,
+        "group": "检索",
+        "name": "quillbox_list",
+        "tokens": 233
+      },
+      {
+        "bytes": 993,
+        "description_tokens": 74,
+        "group": "检索",
+        "name": "quillbox_read",
+        "tokens": 282
+      },
+      {
+        "bytes": 817,
+        "description_tokens": 142,
+        "group": "收容",
+        "name": "quillbox_reuse",
+        "tokens": 234
+      },
+      {
+        "bytes": 1828,
+        "description_tokens": 101,
+        "group": "治理",
+        "name": "quillbox_handoff",
+        "tokens": 521
+      },
+      {
+        "bytes": 1319,
+        "description_tokens": 163,
+        "group": "检索",
+        "name": "quillbox_context",
+        "tokens": 380
+      },
+      {
+        "bytes": 990,
+        "description_tokens": 119,
+        "group": "治理",
+        "name": "quillbox_lint",
+        "tokens": 288
+      }
+    ],
+    "total_bytes": 8891,
+    "total_tokens": 2547
+  }
+}

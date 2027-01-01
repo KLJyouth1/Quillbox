@@ -1,0 +1,21 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.KLJyouth1/quillbox",
+  "description": "Local-first MCP knowledge base and document inbox with human-in-the-loop governance",
+  "version": "0.1.0",
+  "repository": {
+    "url": "https://github.com/KLJyouth1/Quillbox",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "mcpb",
+      "identifier": "https://github.com/KLJyouth1/Quillbox/releases/download/v0.1.0/quillbox-0.1.0.mcpb",
+      "version": "0.1.0",
+      "fileSha256": "FILL_BY_RUNNING_scripts/build-mcpb.ps1",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}

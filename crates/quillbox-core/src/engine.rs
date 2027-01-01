@@ -68,6 +68,8 @@ pub(crate) struct Fields {
     pub tags_idx: Field,
     pub summary_idx: Field,
     pub body_idx: Field,
+    /// Contextual BM25 专用上下文前缀索引列（不存储，展示正文保持纯块文本）
+    pub context_idx: Field,
 }
 
 fn raw_opts(stored: bool) -> TextOptions {
@@ -147,6 +149,7 @@ fn build_schema() -> (Schema, Fields) {
         tags_idx: b.add_text_field("tags_idx", token_opts()),
         summary_idx: b.add_text_field("summary_idx", token_opts()),
         body_idx: b.add_text_field("body_idx", token_opts()),
+        context_idx: b.add_text_field("context_idx", token_opts()),
     };
     (b.build(), f)
 }
@@ -193,6 +196,7 @@ fn fields_from_schema(schema: &Schema) -> Result<Fields> {
         tags_idx: gf("tags_idx")?,
         summary_idx: gf("summary_idx")?,
         body_idx: gf("body_idx")?,
+        context_idx: gf("context_idx")?,
     })
 }
 
@@ -225,7 +229,7 @@ pub(crate) fn engine_tokens(text: &str) -> String {
     out
 }
 
-pub(crate) fn get_text<'a>(doc: &'a TantivyDocument, field: Field) -> Option<&'a str> {
+pub(crate) fn get_text(doc: &TantivyDocument, field: Field) -> Option<&str> {
     match doc.get_first(field) {
         Some(OwnedValue::Str(s)) => Some(s.as_str()),
         _ => None,
@@ -331,6 +335,7 @@ pub(crate) fn chunk_doc(
     content_hash: &str,
     line_start: usize,
     line_end: usize,
+    context_text: &str,
 ) -> TantivyDocument {
     let mut d = TantivyDocument::new();
     d.add_text(f.doc_type, "chunk");
@@ -347,6 +352,7 @@ pub(crate) fn chunk_doc(
     d.add_u64(f.line_end, line_end as u64);
     d.add_text(f.heading_idx, engine_tokens(heading_path));
     d.add_text(f.text_idx, engine_tokens(text));
+    d.add_text(f.context_idx, engine_tokens(context_text));
     d
 }
 
@@ -503,7 +509,6 @@ pub(crate) struct State {
 }
 
 pub(crate) struct Engine {
-    #[allow(dead_code)]
     pub dir: PathBuf,
     pub token: String,
     pub index: tantivy::Index,
@@ -598,6 +603,11 @@ impl Engine {
             soft_dirty: AtomicBool::new(false),
             last_commit: Mutex::new(last_token),
         })
+    }
+
+    /// 索引目录（通常为 `<项目根>/.quillbox/index`）。
+    pub(crate) fn index_dir(&self) -> &Path {
+        &self.dir
     }
 
     pub(crate) fn lock(&self) -> MutexGuard<'_, State> {

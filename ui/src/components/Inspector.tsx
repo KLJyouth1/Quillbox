@@ -7,37 +7,53 @@ import {
   type Entry,
   type EventItem,
 } from "../types";
+import { copyText } from "../utils/format";
+import { Icon } from "./Icon";
+
+type Toast = (msg: string, isError?: boolean) => void;
 
 export function Inspector({
   entry,
-  busy,
-  onSetStatus,
-  onArchive,
-  onTrash,
-  onReveal,
+  onChanged,
+  onOpenGraph,
+  onTrashed,
+  fullPath,
+  toast,
 }: {
   entry: Entry;
-  busy: boolean;
-  onSetStatus: (status: string) => void;
-  onArchive: () => void;
-  onTrash: () => void;
-  onReveal: () => void;
+  onChanged: () => Promise<void> | void;
+  onOpenGraph: (id: string) => void;
+  onTrashed?: (id: string) => void;
+  fullPath?: string;
+  toast: Toast;
 }) {
   const [events, setEvents] = useState<EventItem[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [confirmTrash, setConfirmTrash] = useState(false);
+  const [tick, setTick] = useState(0);
+
   const id = entry.meta.id;
+  const m = entry.meta;
+
+  useEffect(() => {
+    setConfirmTrash(false);
+  }, [id]);
 
   useEffect(() => {
     let alive = true;
     api
       .events(id, 12)
-      .then((e) => alive && setEvents(e))
-      .catch(() => alive && setEvents([]));
+      .then((e) => {
+        if (alive) setEvents(e);
+      })
+      .catch(() => {
+        if (alive) setEvents([]);
+      });
     return () => {
       alive = false;
     };
-  }, [id, entry.meta.status, entry.meta.updated]);
+  }, [id, m.status, m.updated, tick]);
 
-  const m = entry.meta;
   const days =
     entry.days_left === null
       ? "长期保留"
@@ -45,83 +61,206 @@ export function Inspector({
         ? `已超期 ${Math.abs(entry.days_left)} 天`
         : `剩 ${entry.days_left} 天`;
 
+  const run = async (fn: () => Promise<unknown>, okMsg: string) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await fn();
+      toast(okMsg);
+      setTick((t) => t + 1);
+      await onChanged();
+    } catch (e) {
+      toast(String(e), true);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const statusOptions = ["draft", "active", "archived", "superseded"];
+
   return (
-    <aside className="inspector">
-      <div className="section">
-        <h2 className="panel-title">身份</h2>
-        <div className="btn-row" style={{ marginBottom: 12 }}>
-          <span className={`chip ${m.status}`}>{STATUS_LABEL[m.status]}</span>
-          <span className="chip kind">{kindText(m)}</span>
+    <div className="insp-top doc-inspector">
+      <div className="ctx-section">
+        <div className="section-label">属性</div>
+        <div className="chip-row" style={{ marginBottom: 8 }}>
+          <span className={`chip tiny ${m.status}`}>{STATUS_LABEL[m.status] ?? m.status}</span>
+          <span className="chip tiny kind">{kindText(m)}</span>
+          {m.quarantine && <span className="chip tiny warn">隔离中</span>}
+          {m.never_inject && <span className="chip tiny neutral">永不注入</span>}
           {entry.days_left !== null && entry.days_left < 0 && (
-            <span className="chip expired">已超期</span>
+            <span className="chip tiny danger">已超期</span>
           )}
-          {entry.refs > 0 && <span className="chip">被引用 {entry.refs}</span>}
         </div>
-        <dl className="kv">
-          <dt>来源</dt>
-          <dd>{SOURCE_LABEL[m.source] ?? m.source}</dd>
-          <dt>任务</dt>
-          <dd>{m.task || "—"}</dd>
-          <dt>会话</dt>
-          <dd className="mono">{m.session || "—"}</dd>
+
+        <div className="path-copy-row" title={fullPath ?? entry.rel_path}>
+          <span className="mono ellipsis">{entry.rel_path}</span>
+          <button
+            className="icon-btn tiny"
+            aria-label="复制路径"
+            title="复制路径"
+            onClick={() => {
+              void copyText(entry.rel_path).then(() => toast("已复制路径"));
+            }}
+          >
+            <Icon name="copy" size={12} />
+          </button>
+        </div>
+
+        <dl className="kv" style={{ marginTop: 8 }}>
+          <dt>大小</dt>
+          <dd className="mono">{humanBytes(entry.size)}</dd>
+          <dt>被引</dt>
+          <dd>{entry.refs} 次</dd>
           <dt>创建</dt>
           <dd>{shortTime(m.created)}</dd>
           <dt>更新</dt>
           <dd>{shortTime(m.updated)}</dd>
           <dt>生命周期</dt>
-          <dd>{days}</dd>
-          <dt>大小</dt>
-          <dd>{humanBytes(entry.size)}</dd>
+          <dd className={entry.days_left !== null && entry.days_left < 0 ? "warn-text" : ""}>{days}</dd>
+          <dt>来源</dt>
+          <dd>{SOURCE_LABEL[m.source] ?? m.source}{m.provenance ? ` · ${m.provenance}` : ""}</dd>
           <dt>标签</dt>
           <dd>{m.tags.length ? m.tags.join(" · ") : "—"}</dd>
-          <dt>原路径</dt>
-          <dd className="mono">{m.origin || "—"}</dd>
           <dt>ID</dt>
           <dd className="mono">{m.id}</dd>
-          <dt>内容指纹</dt>
-          <dd className="mono">{m.hash ? m.hash.slice(0, 16) : "—"}</dd>
         </dl>
       </div>
 
-      <div className="section">
-        <h2 className="panel-title">操作</h2>
-        <div className="btn-row">
-          <button
-            className="btn sm"
-            disabled={busy || m.status === "active"}
-            onClick={() => onSetStatus("active")}
-          >
-            设为生效
-          </button>
-          <button
-            className="btn sm"
-            disabled={busy || m.status === "draft"}
-            onClick={() => onSetStatus("draft")}
-          >
-            退回草稿
-          </button>
-          <button
-            className="btn sm"
-            disabled={busy || m.status === "archived"}
-            onClick={onArchive}
-          >
-            归档
-          </button>
-          <button className="btn sm" disabled={busy} onClick={onReveal}>
-            复制路径
-          </button>
-          <button className="btn sm danger" disabled={busy} onClick={onTrash}>
-            移入回收站
-          </button>
+      {(m.source_path || m.quarantine || m.verified_at) && (
+        <div className="ctx-section">
+          <div className="section-label">源新鲜度</div>
+          {m.source_path && (
+            <div className="kv">
+              <dt>源文件</dt>
+              <dd className="mono">{m.source_path}</dd>
+            </div>
+          )}
+          <div className="small muted" style={{ margin: "4px 0" }}>
+            {m.verified_at ? `上次人工核对：${shortTime(m.verified_at)}` : "尚未人工核对源哈希"}
+          </div>
+          <div className="btn-row">
+            <button
+              className="btn xs"
+              disabled={busy}
+              onClick={() =>
+                void run(
+                  () => api.reviewRelease(m.id, { verifySource: true }),
+                  `已人工核对源：${entry.title}`,
+                )
+              }
+            >
+              人工核对源
+            </button>
+            {m.quarantine && (
+              <button
+                className="btn xs primary"
+                disabled={busy}
+                onClick={() =>
+                  void run(
+                    () =>
+                      api.reviewRelease(m.id, {
+                        clearQuarantine: true,
+                        verifySource: true,
+                        extendTtl: true,
+                      }),
+                    `已放行出隔离区：${entry.title}`,
+                  )
+                }
+              >
+                放行出隔离区
+              </button>
+            )}
+          </div>
         </div>
+      )}
+
+      <div className="ctx-section">
+        <div className="section-label">治理动作</div>
+        <label className="inline-label" style={{ display: "flex", width: "100%", marginBottom: 8 }}>
+          状态
+          <select
+            className="sel sm grow"
+            aria-label="修改文档状态"
+            value={m.status}
+            disabled={busy}
+            onChange={(e) => {
+              const next = e.target.value;
+              void run(() => api.setStatus(m.id, next), `状态已更新为 ${STATUS_LABEL[next] ?? next}`);
+            }}
+          >
+            {!statusOptions.includes(m.status) && (
+              <option value={m.status} disabled>
+                {STATUS_LABEL[m.status] ?? m.status}
+              </option>
+            )}
+            <option value="draft">草稿</option>
+            <option value="active">生效</option>
+            <option value="archived">归档</option>
+            <option value="superseded">已替代</option>
+          </select>
+        </label>
+
+        <label className="check-row">
+          <input
+            type="checkbox"
+            checked={Boolean(m.never_inject)}
+            disabled={busy}
+            onChange={(e) =>
+              void run(
+                () => api.reviewRelease(m.id, { neverInject: e.target.checked }),
+                e.target.checked ? "已设为永不注入" : "已取消永不注入",
+              )
+            }
+          />
+          <span>永不注入（检索默认排除）</span>
+        </label>
+
+        <div className="btn-row" style={{ marginTop: 10 }}>
+          <button className="btn xs" onClick={() => onOpenGraph(m.id)}>
+            <Icon name="graph" size={12} /> 以本文为中心看局部图
+          </button>
+          <button
+            className="btn xs"
+            disabled={busy || m.status === "archived"}
+            onClick={() => void run(() => api.archive(m.id), "已归档")}
+          >
+            <Icon name="archive" size={12} /> 归档
+          </button>
+          {!confirmTrash ? (
+            <button className="btn xs danger" disabled={busy} onClick={() => setConfirmTrash(true)}>
+              <Icon name="trash" size={12} /> 移入回收站
+            </button>
+          ) : null}
+        </div>
+
+        {confirmTrash && (
+          <div className="inline-confirm danger">
+            <div className="small">确认移入回收站？文件保留身份与审计记录，可随时恢复。</div>
+            <div className="btn-row" style={{ marginTop: 6 }}>
+              <button
+                className="btn xs danger-solid"
+                disabled={busy}
+                onClick={() => {
+                  void run(() => api.trashFile(m.id), "已移入回收站").then(() => {
+                    setConfirmTrash(false);
+                    onTrashed?.(m.id);
+                  });
+                }}
+              >
+                确认移入
+              </button>
+              <button className="btn xs ghost" onClick={() => setConfirmTrash(false)}>
+                取消
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
-      <div className="section">
-        <h2 className="panel-title">审计</h2>
+      <div className="ctx-section">
+        <div className="section-label">最近事件</div>
         {events.length === 0 ? (
-          <p className="muted" style={{ fontSize: 13, margin: 0 }}>
-            暂无记录
-          </p>
+          <p className="muted small" style={{ margin: 0 }}>暂无记录</p>
         ) : (
           <div className="events">
             {events.map((e, i) => (
@@ -135,6 +274,6 @@ export function Inspector({
           </div>
         )}
       </div>
-    </aside>
+    </div>
   );
 }
