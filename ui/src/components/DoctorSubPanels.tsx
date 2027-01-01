@@ -469,7 +469,7 @@ export function HooksPanel({ toast }: { toast: Toast }) {
               type="number"
               aria-label="超时 ms"
               min={200}
-              step={500}
+              step={100}
               value={timeoutMs}
               onChange={(e) => setTimeoutMs(Number(e.target.value) || 5000)}
             />
