@@ -50,7 +50,7 @@ cargo build --release -p quillbox --features tauri/custom-protocol
 
 ```bash
 npx @tauri-apps/cli build
-# 读取 src-tauri/tauri.conf.json 的 bundle 配置 → target/release/bundle/nsis/Quillbox_0.1.0_x64-setup.exe
+# 读取 src-tauri/tauri.conf.json 的 bundle 配置 → target/release/bundle/nsis/Quillbox_<version>_x64-setup.exe
 ```
 
 - `bundle.targets = ["nsis"]`、`windows.nsis.installMode = "currentUser"`（按当前用户安装，无需管理员）
@@ -63,7 +63,7 @@ npx @tauri-apps/cli build
 | --- | --- | --- | --- |
 | 桌面端 | `target/release/quillbox.exe` | 9.5 MB（debug 19.6 MB） | 查看器 / 编辑器 / 总览 / 托盘常驻；内嵌前端 |
 | CLI | `target/release/qb.exe` | 2.9 MB（debug 6.5 MB） | Agent 与脚本（`--json`） |
-| MCP 服务器 | `target/release/quillbox-mcp.exe` | 2.4 MB | stdio JSON-RPC，供智能体接入（18 个工具） |
+| MCP 服务器 | `target/release/quillbox-mcp.exe` | 约 3–6 MB | stdio JSON-RPC，供智能体接入（三档 profile：readonly 8 / core 18 / full 22 工具） |
 | 安装包 | `target/release/bundle/nsis/Quillbox_*_x64-setup.exe` | 可选分发形态 |
 | 知识包 | 任意 `.qbpkg`（`qb export` 产出） | 跨项目 / 交接分享 |
 

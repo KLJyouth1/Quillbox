@@ -2962,7 +2962,7 @@ dependencies = [
 
 [[package]]
 name = "quillbox"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "quillbox-core",
  "quillbox-mcp",
@@ -2977,7 +2977,7 @@ dependencies = [
 
 [[package]]
 name = "quillbox-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clap",
  "quillbox-core",
@@ -2988,7 +2988,7 @@ dependencies = [
 
 [[package]]
 name = "quillbox-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "encoding_rs",
@@ -3006,7 +3006,7 @@ dependencies = [
 
 [[package]]
 name = "quillbox-mcp"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "quillbox-core",
  "serde",
